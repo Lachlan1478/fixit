@@ -702,6 +702,9 @@ async def _stream_task_impl(prompt: str, agent_id: str, model: str, mode: str, c
 
         # ── Read stream ───────────────────────────────────────────────────
         run_error: str | None = None
+        # A resumed session with a background task can emit an early result and then keep
+        # going; the run is only done once stdout closes, with the last result seen.
+        final_events: list[dict] = []
         try:
           while True:
               try:
@@ -974,15 +977,19 @@ async def _stream_task_impl(prompt: str, agent_id: str, model: str, mode: str, c
                       else:
                           yield {"type": "error", "message": result_text}
                   else:
-                      yield {"type": "done", "result": result_text}
+                      final_events = [{"type": "done", "result": result_text}]
                       if total_cost_usd is not None or usage:
-                          yield {
+                          final_events.append({
                               "type": "usage",
                               "total_cost_usd": total_cost_usd,
                               "input_tokens": usage.get("input_tokens"),
                               "output_tokens": usage.get("output_tokens"),
                               "num_turns": num_turns,
-                          }
+                          })
+
+          if not timed_out:
+              for final in final_events:
+                  yield final
 
         except Exception as exc:  # noqa: BLE001 - keep the prompt/response log complete
             run_error = f"{type(exc).__name__}: {exc}"

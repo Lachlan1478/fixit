@@ -285,3 +285,54 @@ def test_resumed_run_extends_the_thread_it_resumed():
     turns = cs.open_conversation("b", "s1")
     assert [t["content"] for t in turns if t["role"] == "user"] == ["first chat", "legacy back to s1"]
     assert cs._agent_sessions["b"] == "s1"
+
+
+def test_early_result_before_more_output_is_not_final(monkeypatch):
+    """A resumed session with a background task emits an empty result, then a
+    second init and the real turn; only the last result ends the run."""
+    import asyncio
+    import json
+
+    lines = [
+        {"type": "system", "subtype": "init", "session_id": "bg-1", "model": "m", "tools": []},
+        {"type": "result", "subtype": "success", "result": "", "num_turns": 0, "total_cost_usd": 0},
+        {"type": "system", "subtype": "init", "session_id": "bg-1", "model": "m", "tools": []},
+        {"type": "result", "subtype": "success", "result": "real answer", "num_turns": 3, "total_cost_usd": 0.1},
+    ]
+
+    class Stdin:
+        def write(self, _):
+            pass
+
+        async def drain(self):
+            pass
+
+        def close(self):
+            pass
+
+    class Proc:
+        pid, returncode, stdin = 1, 0, Stdin()
+
+        def __init__(self):
+            self.stdout, self.stderr = asyncio.StreamReader(), asyncio.StreamReader()
+            self.stdout.feed_data("".join(json.dumps(x) + "\n" for x in lines).encode())
+            self.stdout.feed_eof()
+            self.stderr.feed_eof()
+
+        async def wait(self):
+            return 0
+
+    async def fake_exec(*argv, **kwargs):
+        return Proc()
+
+    monkeypatch.setattr(cs.asyncio, "create_subprocess_exec", fake_exec)
+
+    async def run():
+        return [e async for e in cs._stream_task_impl("hi", "bg-test", "haiku", "auto", "/tmp")]
+
+    events = asyncio.run(run())
+    cs.reset_session("bg-test")
+    done = [e for e in events if e["type"] == "done"]
+    assert done == [{"type": "done", "result": "real answer"}]
+    assert events.index(done[0]) > max(i for i, e in enumerate(events) if e["type"] == "meta")
+    assert [e["num_turns"] for e in events if e["type"] == "usage"] == [3]

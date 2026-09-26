@@ -95,9 +95,24 @@ async def test_tree_structure(client):
 
 @pytest.mark.api
 async def test_tree_depth_clamped(client):
-    # depth=99 should be clamped to 6, not error
+    # depth=99 should be clamped to 12, not error
     response = await client.get("/tree?depth=99")
     assert response.status_code == 200
+
+
+@pytest.mark.api
+async def test_tree_reaches_files_seven_folders_down(client, monkeypatch, tmp_path):
+    import server
+
+    deep = tmp_path.joinpath("ws", "repo", "apps", "web", "src", "components", "workspace")
+    deep.mkdir(parents=True)
+    (deep / "workbench.tsx").write_text("x")
+    monkeypatch.setattr(server, "WORKSPACE_ROOT", str(tmp_path / "ws"))
+
+    node = (await client.get("/tree?depth=12")).json()
+    for _ in range(6):
+        node = node["children"][0]
+    assert [c["name"] for c in node["children"]] == ["workbench.tsx"]
 
 
 # ── /files ────────────────────────────────────────────────────────────────────

@@ -361,7 +361,7 @@ def _size(path: str) -> int | None:
 
 @app.get("/tree", dependencies=_PROTECTED)
 async def get_tree(depth: int = 4):
-    depth = max(1, min(depth, 6))
+    depth = max(1, min(depth, 12))
     return await asyncio.to_thread(_build_tree, WORKSPACE_ROOT, "", depth)
 
 
