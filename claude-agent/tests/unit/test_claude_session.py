@@ -184,6 +184,37 @@ def test_system_prompt_pins_absolute_workspace_root():
     assert "{" not in cs._SYSTEM_PROMPT and "}" not in cs._SYSTEM_PROMPT
 
 
+def test_dashboard_prompt_describes_the_projects_tab():
+    import os
+    import re
+
+    prompt = cs._system_prompt("/w/lifetracker", "dashboard")
+    assert "Projects tab" in prompt and "mobile-first" not in prompt
+    assert "/w/lifetracker" in prompt and cs.WORKSPACE_ROOT in prompt
+    assert os.path.join(os.path.dirname(os.path.abspath(cs.__file__)), "screenshot.py") in prompt
+    assert not re.search(r"__[A-Z_]+__", prompt)
+    assert "mobile-first" in cs._system_prompt("/w/lifetracker", "phone")
+
+
+def test_cli_gets_the_dashboard_prompt_for_dashboard_and_its_queued_prompts(monkeypatch):
+    import asyncio
+
+    prompts = []
+
+    async def fake_exec(*argv, **kwargs):
+        prompts.append(argv[argv.index("--system-prompt") + 1])
+        raise FileNotFoundError
+
+    monkeypatch.setattr(cs.asyncio, "create_subprocess_exec", fake_exec)
+
+    async def run(**kw):
+        return [e async for e in cs.stream_task("hi", "ctx-test", "haiku", "auto", "/tmp", **kw)]
+
+    for kw in ({"source": "dashboard"}, {"source": "queue", "origin": "dashboard"}, {"source": "queue", "origin": "phone"}, {}):
+        asyncio.run(run(**kw))
+    assert ["Projects tab" in p for p in prompts] == [True, True, False, False]
+
+
 def test_resume_is_dropped_when_cwd_changes(monkeypatch):
     """A session created in one folder is never resumed from another (the CLI
     keys sessions by project directory)."""
@@ -241,7 +272,7 @@ def test_stream_task_keeps_running_after_consumer_disconnects(monkeypatch):
 
     finished = {"done": False}
 
-    async def fake_impl(prompt, agent_id, model, mode, cwd, source="phone"):
+    async def fake_impl(prompt, agent_id, model, mode, cwd, source="phone", origin="phone"):
         yield {"type": "status", "message": "Ready"}
         await asyncio.sleep(0.05)
         finished["done"] = True

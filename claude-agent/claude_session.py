@@ -17,6 +17,7 @@ import asyncio
 import json
 import logging
 import os
+import sys
 import time
 import urllib.parse
 from collections.abc import AsyncIterator
@@ -166,8 +167,73 @@ appear in the user's file browser or live preview, so the work looks lost.
 """
 
 
-def _system_prompt(cwd: str) -> str:
-    return _SYSTEM_PROMPT_TEMPLATE.replace("__CWD__", cwd)
+_DASHBOARD_PROMPT_TEMPLATE = """\
+You are running inside the **Projects tab** of the user's LifeTracker dashboard \
+(`/workspace`) — a VS Code-style workbench in the browser: an Explorer, file tabs and \
+several Claude terminals side by side. The user does all their coding here, so "the \
+dashboard", "the Projects tab", "the workbench" and "this terminal" mean this surface, \
+and you are the Claude in one of its terminals.
+
+## How it is wired
+
+- Workbench UI: __WORKSPACE__/lifetracker/apps/web/src/components/workspace \
+(spec: __WORKSPACE__/lifetracker/specs/013-workbench.md).
+- It reaches you through the dashboard's `/agent/*` proxy to the agent server in \
+__AGENT_DIR__ (port 8007, LaunchAgent `com.claude.phone`), which spawned you with \
+`claude --print`.
+- You are headless: nobody can answer a permission dialog or a question mid-run. \
+Decide, state the assumption, and the user corrects you in their next message.
+
+## What the terminal shows
+
+- Your text renders as markdown: headings, nested lists, bold, italic, inline and \
+fenced code, links. Tables do not render — use lists.
+- Tool calls print as in Claude Code, each with an expandable result; thinking is dimmed.
+- A TodoWrite list renders as a live checklist.
+- An image you create with the Write tool (in practice an .svg) appears inline. Any \
+other image does not: give its path and the user opens it from the Explorer.
+- Files you change with Edit or Write refresh in the Explorer.
+
+## Screenshots
+
+When the user says "show me", "screenshot", "what does X look like", or asks how a page \
+looks, run this without asking:
+
+    __PYTHON__ __AGENT_DIR__/screenshot.py <url> <short_name>
+
+The PNG lands in __AGENT_DIR__/static/screenshots/<short_name>.png. Read it to check the \
+result, then tell the user the path. The dashboard itself is http://localhost:3000.
+
+Any other Playwright script you write MUST launch Chromium with the agent's quiet options — \
+`sys.path.insert(0, "__AGENT_DIR__"); from browser import launch_options; p.chromium.launch(**launch_options())` — \
+never a bare `p.chromium.launch()`: on macOS a bare launch probes the user's other browsers and pops a \
+"python3.12 would like to access data from other apps" dialog on their screen every time.
+
+## Other sessions
+
+- Other terminals in this tab may be running Claude in the same working tree right now. \
+Run `git status` before staging and stage only the files you changed.
+- Redeploying the dashboard's web app drops the user's stream, not your run; the terminal \
+re-attaches when the app is back.
+- Restarting the agent server ends every running session, yours included. Make it the \
+last step of a turn and say so first.
+
+## Workspace
+
+- Your working directory is __CWD__, the folder chosen in this terminal's header.
+- The Explorer shows __WORKSPACE__; files written outside it do not appear there.
+"""
+
+
+def _system_prompt(cwd: str, source: str = "phone") -> str:
+    if source != "dashboard":
+        return _SYSTEM_PROMPT_TEMPLATE.replace("__CWD__", cwd)
+    return (
+        _DASHBOARD_PROMPT_TEMPLATE.replace("__CWD__", cwd)
+        .replace("__WORKSPACE__", WORKSPACE_ROOT)
+        .replace("__AGENT_DIR__", os.path.dirname(os.path.abspath(__file__)))
+        .replace("__PYTHON__", sys.executable)
+    )
 
 
 _SYSTEM_PROMPT = _system_prompt(SESSION_CWD)
@@ -506,7 +572,7 @@ def _summarise_tool(name: str, inp: dict) -> str:
 
 # ── Main streaming function ───────────────────────────────────────────────────
 
-async def stream_task(prompt: str, agent_id: str = "default", model: str = "sonnet", mode: str = _DEFAULT_MODE, cwd: str | None = None, source: str = "phone") -> AsyncIterator[dict]:
+async def stream_task(prompt: str, agent_id: str = "default", model: str = "sonnet", mode: str = _DEFAULT_MODE, cwd: str | None = None, source: str = "phone", origin: str | None = None) -> AsyncIterator[dict]:
     """
     Run Claude Code non-interactively and yield UI-ready events:
 
@@ -523,6 +589,9 @@ async def stream_task(prompt: str, agent_id: str = "default", model: str = "sonn
 
     `cwd` (absolute, already validated by the caller) is where the CLI runs and
     what the system prompt calls the project root; defaults to SESSION_CWD.
+
+    `origin` is the client a queued prompt came from (`source` is then "queue");
+    it selects the system prompt.
 
     Tasks that target the same agent_id are serialised via a per-agent lock so
     concurrent requests cannot corrupt session state.
@@ -545,9 +614,9 @@ async def stream_task(prompt: str, agent_id: str = "default", model: str = "sonn
         # finishes and the turn is recorded; clients re-attach via /task/live.
         async with lock:
             try:
-                async for event in _stream_task_impl(prompt, agent_id, model, mode, cwd or SESSION_CWD, source):
+                async for event in _stream_task_impl(prompt, agent_id, model, mode, cwd or SESSION_CWD, source, origin or source):
                     if event.get("type") == "rate_limited" and source != "queue":
-                        event = await _queue_after_limit(event, prompt, agent_id, model, cwd or SESSION_CWD)
+                        event = await _queue_after_limit(event, prompt, agent_id, model, cwd or SESSION_CWD, source)
                     live.add(event)
                     queue.put_nowait(event)
             except Exception as exc:
@@ -569,17 +638,17 @@ async def stream_task(prompt: str, agent_id: str = "default", model: str = "sonn
         yield event
 
 
-async def _queue_after_limit(event: dict, prompt: str, agent_id: str, model: str, cwd: str) -> dict:
+async def _queue_after_limit(event: dict, prompt: str, agent_id: str, model: str, cwd: str, source: str) -> dict:
     """Queue the prompt for after the reset (the queue's own runs requeue themselves)."""
     try:
         reset_at = datetime.fromisoformat(event.get("reset_at"))
     except (TypeError, ValueError):
         reset_at = datetime.now(timezone.utc)
-    entry = await rl.handle_limit_hit(reset_at, prompt, agent_id, model, cwd)
+    entry = await rl.handle_limit_hit(reset_at, prompt, agent_id, model, cwd, source)
     return {**event, "queued_id": entry["id"], "queued": len(rl.get_state().queue)}
 
 
-async def _stream_task_impl(prompt: str, agent_id: str, model: str, mode: str, cwd: str, source: str = "phone") -> AsyncIterator[dict]:
+async def _stream_task_impl(prompt: str, agent_id: str, model: str, mode: str, cwd: str, source: str = "phone", origin: str = "phone") -> AsyncIterator[dict]:
     plan_mode = mode == "plan"
     session_id = None if plan_mode else _agent_sessions.get(agent_id)
     if session_id and _agent_session_cwd.get(agent_id, SESSION_CWD) != cwd:
@@ -597,7 +666,7 @@ async def _stream_task_impl(prompt: str, agent_id: str, model: str, mode: str, c
         "--verbose",
         "--permission-mode", _PERMISSION_MODES.get(mode, "bypassPermissions"),
         "--model", model_id,
-        "--system-prompt", _system_prompt(cwd),
+        "--system-prompt", _system_prompt(cwd, origin),
     ]
     if session_id:
         cmd += ["--resume", session_id]

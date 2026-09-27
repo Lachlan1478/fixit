@@ -201,7 +201,7 @@ async def test_task_rate_limit_sets_state(client, monkeypatch):
 
     reset_dt = datetime.now(timezone.utc) + timedelta(hours=5)
 
-    async def _mock_rl(prompt, agent_id, model, mode, cwd, source="phone"):
+    async def _mock_rl(prompt, agent_id, model, mode, cwd, source="phone", origin="phone"):
         yield {
             "type": "rate_limited",
             "reset_at": reset_dt.isoformat(),
@@ -386,11 +386,12 @@ async def test_task_defer_held_while_usage_over_cap(client, monkeypatch):
     monkeypatch.setattr(cs, "stream_task", _never)
     monkeypatch.setattr(cs, "_last_limits", _usage(80))
 
-    body = (await client.post("/task", json={"prompt": "later", "defer": True, "max_usage": 50})).json()
+    body = (await client.post("/task", json={"prompt": "later", "defer": True, "max_usage": 50, "source": "dashboard"})).json()
     await asyncio.gather(*rl._kick_tasks)
     state = rl.get_state()
 
     assert called == [] and state.queue[0]["max_usage"] == 50 and state.is_limited is False
+    assert state.queue[0]["source"] == "dashboard"
     assert state._watch_task is not None and not state._watch_task.done()
     listing = (await client.get("/queue")).json()
     assert listing["usage"]["used_percentage"] == 80 and listing["queue"][0]["id"] == body["id"]

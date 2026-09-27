@@ -6,7 +6,7 @@ import claude_session as cs
 
 
 def test_live_run_records_events_and_expires(monkeypatch):
-    async def fake_impl(prompt, agent_id, model, mode, cwd, source="phone"):
+    async def fake_impl(prompt, agent_id, model, mode, cwd, source="phone", origin="phone"):
         yield {"type": "status", "message": "Ready"}
         await asyncio.sleep(0.05)
         yield {"type": "done", "result": "ok"}
@@ -30,7 +30,7 @@ def test_live_run_records_events_and_expires(monkeypatch):
 
 
 def test_second_prompt_announces_it_is_waiting_for_the_lock(monkeypatch):
-    async def slow_impl(prompt, agent_id, model, mode, cwd, source="phone"):
+    async def slow_impl(prompt, agent_id, model, mode, cwd, source="phone", origin="phone"):
         await asyncio.sleep(0.2)
         yield {"type": "done", "result": prompt}
 
@@ -122,7 +122,7 @@ def test_stop_kills_the_process_and_records_an_interrupted_run(monkeypatch):
 
 
 def test_waiting_status_belongs_to_the_new_run(monkeypatch):
-    async def slow_impl(prompt, agent_id, model, mode, cwd, source="phone"):
+    async def slow_impl(prompt, agent_id, model, mode, cwd, source="phone", origin="phone"):
         await asyncio.sleep(0.1)
         yield {"type": "done", "result": prompt}
 
@@ -160,7 +160,7 @@ def test_limit_hit_is_queued_even_after_the_client_left(monkeypatch):
 
     reset = datetime.now(timezone.utc) + timedelta(hours=1)
 
-    async def impl(prompt, agent_id, model, mode, cwd, source="phone"):
+    async def impl(prompt, agent_id, model, mode, cwd, source="phone", origin="phone"):
         yield {"type": "status", "message": "Ready"}
         await asyncio.sleep(0.05)
         yield {"type": "rate_limited", "reset_at": reset.isoformat(), "message": "limit"}
@@ -187,7 +187,7 @@ def test_limit_hit_is_queued_even_after_the_client_left(monkeypatch):
 def test_queue_runs_are_not_requeued_by_the_pump(monkeypatch):
     import rate_limit as rl
 
-    async def impl(prompt, agent_id, model, mode, cwd, source="phone"):
+    async def impl(prompt, agent_id, model, mode, cwd, source="phone", origin="phone"):
         yield {"type": "rate_limited", "reset_at": "2099-01-01T00:00:00+00:00", "message": "limit"}
 
     monkeypatch.setattr(cs, "_stream_task_impl", impl)

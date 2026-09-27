@@ -203,7 +203,7 @@ def test_to_dict_limited():
 # ── Queue tests ──────────────────────────────────────────────────────────────
 
 def _entry(state, prompt="p", **kw):
-    return state.enqueue(prompt, kw.get("agent_id", "a"), kw.get("model", "opus"), kw.get("cwd", "/w/lifetracker"), front=kw.get("front", False))
+    return state.enqueue(prompt, kw.get("agent_id", "a"), kw.get("model", "opus"), kw.get("cwd", "/w/lifetracker"), front=kw.get("front", False), source=kw.get("source", "phone"))
 
 
 def test_enqueue_order_front_and_remove():
@@ -243,13 +243,13 @@ async def test_drain_runs_in_order_emails_and_requeues_on_limit(monkeypatch):
     import notifications
 
     state = rl.get_state()
-    _entry(state, "one", cwd="/w/lifetracker")
+    _entry(state, "one", cwd="/w/lifetracker", source="dashboard")
     _entry(state, "two", cwd="/w/fixit")
     runs, mails = [], []
     reset_again = (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()
 
-    async def fake_stream(prompt, agent_id, model, mode, cwd=None, source="phone"):
-        runs.append((prompt, agent_id, model, mode, cwd, source))
+    async def fake_stream(prompt, agent_id, model, mode, cwd=None, source="phone", origin=None):
+        runs.append((prompt, agent_id, model, mode, cwd, source, origin))
         assert state.running == next(e["id"] for e in state.queue if e["prompt"] == prompt)
         if prompt == "two" and len(runs) == 2:
             yield {"type": "rate_limited", "reset_at": reset_again, "message": "limit"}
@@ -268,7 +268,8 @@ async def test_drain_runs_in_order_emails_and_requeues_on_limit(monkeypatch):
 
     assert [r[0] for r in runs] == ["one", "two"]
     assert state.running is None and state.to_dict()["running"] is None
-    assert runs[0][1:] == ("a", "opus", "auto", "/w/lifetracker", "queue")
+    assert runs[0][1:] == ("a", "opus", "auto", "/w/lifetracker", "queue", "dashboard")
+    assert runs[1][-1] == "phone"
     assert [e["prompt"] for e in state.queue] == ["two"]
     assert state.is_limited and state.reset_at.isoformat() == reset_again
     assert [m[0] for m in mails] == ["Claude resumed · lifetracker", "Claude finished · lifetracker", "Claude resumed · fixit"]
@@ -297,11 +298,11 @@ async def test_handle_limit_hit_queues_front_and_notifies(monkeypatch):
     _entry(state, "already waiting")
     reset = datetime.now(timezone.utc) + timedelta(hours=3)
 
-    entry = await rl.handle_limit_hit(reset, "broken off", "desk", "opus", "/w/lifetracker")
+    entry = await rl.handle_limit_hit(reset, "broken off", "desk", "opus", "/w/lifetracker", "dashboard")
 
     assert state.is_limited and state.reset_at == reset
     assert [e["prompt"] for e in state.queue] == ["broken off", "already waiting"]
-    assert entry["id"] == state.queue[0]["id"]
+    assert entry["id"] == state.queue[0]["id"] and entry["source"] == "dashboard"
     assert mails[0][0] == "Claude limit hit · lifetracker" and "2 prompt(s) queued" in mails[0][1]
     assert state._watch_task is not None and not state._watch_task.done()
     state._watch_task.cancel()
