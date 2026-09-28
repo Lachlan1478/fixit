@@ -616,7 +616,7 @@ async def stream_task(prompt: str, agent_id: str = "default", model: str = "sonn
             try:
                 async for event in _stream_task_impl(prompt, agent_id, model, mode, cwd or SESSION_CWD, source, origin or source):
                     if event.get("type") == "rate_limited" and source != "queue":
-                        event = await _queue_after_limit(event, prompt, agent_id, model, cwd or SESSION_CWD, source)
+                        event = await _queue_after_limit(event, prompt, agent_id, model, cwd or SESSION_CWD, source, mode)
                     live.add(event)
                     queue.put_nowait(event)
             except Exception as exc:
@@ -638,13 +638,13 @@ async def stream_task(prompt: str, agent_id: str = "default", model: str = "sonn
         yield event
 
 
-async def _queue_after_limit(event: dict, prompt: str, agent_id: str, model: str, cwd: str, source: str) -> dict:
+async def _queue_after_limit(event: dict, prompt: str, agent_id: str, model: str, cwd: str, source: str, mode: str) -> dict:
     """Queue the prompt for after the reset (the queue's own runs requeue themselves)."""
     try:
         reset_at = datetime.fromisoformat(event.get("reset_at"))
     except (TypeError, ValueError):
         reset_at = datetime.now(timezone.utc)
-    entry = await rl.handle_limit_hit(reset_at, prompt, agent_id, model, cwd, source)
+    entry = await rl.handle_limit_hit(reset_at, prompt, agent_id, model, cwd, source, mode)
     return {**event, "queued_id": entry["id"], "queued": len(rl.get_state().queue)}
 
 

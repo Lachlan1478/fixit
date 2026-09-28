@@ -136,6 +136,15 @@
     .feed-summary { display: inline; font-family: var(--mono); font-size: 12.5px; color: #cfcfcf; white-space: pre-wrap; word-break: break-word; }
     .feed-item.tool .feed-summary { color: var(--t-cyan); }
     .feed-item.text .feed-summary { color: #b7b7b7; }
+    .feed-item.thinking .feed-summary { color: var(--muted); font-style: italic; margin-left: 6px; }
+    .feed-item .feed-summary.md { display: block; white-space: normal; margin-left: 0; color: #d4d4d4; }
+    .md code { background: #2a2a2a; border-radius: 3px; padding: 0 4px; }
+    .md pre { background: #181818; border: 1px solid var(--border); border-radius: 4px; padding: 8px; overflow-x: auto; margin: 5px 0; white-space: pre; }
+    .md pre code { background: none; padding: 0; }
+    .md strong { color: #fff; } .md a { color: var(--t-blue); }
+    .lq-item { display: flex; gap: 6px; align-items: baseline; opacity: .5; color: #d4d4d4; }
+    .lq-item span { flex: 1; white-space: pre-wrap; word-break: break-word; }
+    .lq-item button { background: none; border: none; color: var(--muted); cursor: pointer; font-size: 14px; }
     .feed-item.done .feed-summary { color: var(--t-green); }
     /* label + summary on one line like Claude Code */
     .feed-label, .feed-summary { vertical-align: baseline; }
@@ -169,9 +178,13 @@
     #rate-limit-banner .rl-title { font-family: var(--mono); font-size: 12px; color: var(--t-yellow); font-weight: 700; margin-bottom: 3px; }
     #rate-limit-banner .rl-countdown { font-family: var(--mono); font-size: 22px; color: var(--t-yellow); margin: 6px 0 3px; }
     #rate-limit-banner .rl-body { font-size: 12px; color: #d9c169; }
+    #rate-limit-banner .rl-queue { list-style: none; margin: 6px 0 0; padding: 0; font-family: var(--mono); font-size: 11px; color: #d9c169; }
+    #rate-limit-banner .rl-queue li { display: flex; gap: 8px; align-items: center; padding: 2px 0; }
+    #rate-limit-banner .rl-queue span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #rate-limit-banner .rl-queue button { background: none; border: none; color: var(--t-yellow); cursor: pointer; }
 
     /* ── Input bar (terminal prompt) ── */
-    .inputbar { flex-shrink: 0; display: flex; align-items: center; gap: 6px; padding: 7px 10px; background: #181818; border-top: 1px solid var(--border); }
+    .inputbar { position: relative; flex-shrink: 0; display: flex; align-items: center; gap: 6px; padding: 7px 10px; background: #181818; border-top: 1px solid var(--border); }
     .inputbar .sigil { color: var(--t-green); font-family: var(--mono); font-size: 14px; flex-shrink: 0; }
     #prompt { flex: 1; min-width: 0; background: none; border: none; outline: none; resize: none; color: #e6e6e6; font-family: var(--mono); font-size: 13px; line-height: 1.4; max-height: 96px; padding: 4px 0; }
     #prompt::placeholder { color: #6a6a6a; }
@@ -181,19 +194,21 @@
     #send-btn:disabled { opacity: .4; cursor: not-allowed; }
     #send-btn:not(:disabled):active { background: #1177bb; }
     #plan-btn, #reset-btn, #extras-btn { background: none; border: 1px solid var(--border-hi); color: #bfbfbf; border-radius: 3px; padding: 6px 10px; font-size: 12px; cursor: pointer; flex-shrink: 0; }
+    #stop-btn { background: none; border: 1px solid #5a2b2b; color: var(--t-red); border-radius: 3px; padding: 6px 10px; font-size: 12px; cursor: pointer; flex-shrink: 0; }
     #reset-btn { color: var(--t-red); border-color: #5a2b2b; font-size: 14px; line-height: 1; padding: 5px 9px; }
     #plan-btn:active, #extras-btn:active { border-color: var(--focus); color: #fff; }
     .btn.secondary, button.secondary { background: none; border: 1px solid var(--border-hi); color: #bfbfbf; border-radius: 3px; padding: 5px 10px; font-size: 12px; cursor: pointer; }
 
     /* options dropdown */
-    .extras-anchor { position: relative; flex-shrink: 0; }
-    .extras-dropdown { display: none; position: absolute; bottom: calc(100% + 8px); right: 0; background: #252526; border: 1px solid var(--border-hi); border-radius: 5px; padding: 8px; width: 200px; z-index: 30; box-shadow: 0 4px 18px rgba(0,0,0,.6); }
+    .extras-anchor { flex-shrink: 0; }
+    .extras-dropdown { display: none; position: absolute; bottom: calc(100% + 8px); right: 10px; background: #252526; border: 1px solid var(--border-hi); border-radius: 5px; padding: 8px; width: 200px; z-index: 30; box-shadow: 0 4px 18px rgba(0,0,0,.6); }
     .extras-dropdown.open { display: block; }
     .extras-models { display: flex; gap: 4px; margin-bottom: 6px; }
     .model-btn { flex: 1; background: #333333; color: #b0b0b0; border: 1px solid var(--border-hi); border-radius: 3px; padding: 6px 0; font-size: 11px; font-family: var(--mono); font-weight: 600; cursor: pointer; }
     .model-btn.active { background: var(--accent); color: #fff; border-color: var(--accent); }
     .model-btn:disabled { opacity: .4; }
     .extras-divider { height: 1px; background: var(--border); margin: 6px 0; }
+    .defer-select { width: 100%; background: #333333; color: #b0b0b0; border: 1px solid var(--border-hi); border-radius: 3px; padding: 6px; font-size: 11px; font-family: var(--mono); }
     .extras-label { font-size: 10px; letter-spacing: .06em; text-transform: uppercase; color: #7a7a7a; margin: 0 0 4px 2px; }
     .mode-btn { flex: 1; background: #333333; color: #b0b0b0; border: 1px solid var(--border-hi); border-radius: 3px; padding: 6px 0; font-size: 11px; font-family: var(--mono); font-weight: 600; cursor: pointer; }
     .mode-btn.active { background: var(--accent); color: #fff; border-color: var(--accent); }
@@ -201,7 +216,7 @@
     .extras-chip:active { background: var(--sel-hover); color: #fff; }
 
     /* ── Status bar ── */
-    .statusbar { height: 24px; flex-shrink: 0; background: var(--statusbar); color: #fff; display: flex; align-items: center; gap: 12px; padding: 0 10px; font-size: 11px; font-family: var(--body); }
+    .statusbar { height: 24px; flex-shrink: 0; overflow: hidden; background: var(--statusbar); color: #fff; display: flex; align-items: center; gap: 12px; padding: 0 10px; font-size: 11px; font-family: var(--body); }
     .statusbar .sb-seg { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
     .statusbar .sb-right { margin-left: auto; display: flex; gap: 12px; }
 
@@ -252,6 +267,7 @@
     .sess-row:active { background: var(--sel-hover); }
     .sess-title { font-size: 13.5px; color: #eee; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .sess-meta { font-family: var(--mono); font-size: 10.5px; color: var(--muted); display: flex; gap: 8px; }
+    .sess-head { font-family: var(--mono); font-size: 10.5px; letter-spacing: .08em; color: var(--muted); padding: 12px 10px 4px; text-transform: uppercase; }
     .sess-empty { color: var(--muted); font-size: 12.5px; font-family: var(--mono); padding: 10px; }
     #img-overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.9); z-index: 60; align-items: center; justify-content: center; padding: 20px; cursor: zoom-out; }
     #img-overlay.open { display: flex; }
@@ -311,7 +327,7 @@
   <!-- Title bar -->
   <div class="titlebar">
     <button class="menu-btn" id="menu-btn" onclick="openDrawer()" aria-label="Open Explorer">☰</button>
-    <div class="titlebar-title"><span class="tb-file">claude session</span> — claude-agent<span id="history-count"></span></div>
+    <div class="titlebar-title"><span class="tb-file">claude session</span> — <span id="tb-folder">claude-agent</span><span id="history-count"></span></div>
     <div class="titlebar-status">
       <span class="status-dot" id="status-dot"></span>
       <span id="status-text">connecting…</span>
@@ -347,6 +363,7 @@
             <div class="todo-head">TODO</div>
             <div class="todo-list" id="todo-list"></div>
           </div>
+          <div id="local-queue"></div>
         </div>
         <div id="files-view" style="display:none"></div>
         <div id="preview-section">
@@ -357,9 +374,10 @@
           <iframe id="preview-frame" sandbox="allow-scripts allow-same-origin"></iframe>
         </div>
         <div id="rate-limit-banner">
-          <div class="rl-title">⏳ Claude usage limit reached</div>
+          <div class="rl-title" id="rl-title">⏳ Claude usage limit reached</div>
           <div class="rl-countdown" id="rl-countdown">—</div>
           <div class="rl-body" id="rl-body">Waiting for limit to reset… will resume automatically.</div>
+          <ul class="rl-queue" id="rl-queue"></ul>
         </div>
       </div>
 
@@ -385,6 +403,17 @@
               <button class="mode-btn" data-mode="plan" onclick="selectMode('plan')" title="Read-only — returns a plan, makes no changes">Plan</button>
             </div>
             <div class="extras-divider"></div>
+            <div class="extras-label">Folder</div>
+            <select id="cwd-select" class="defer-select" aria-label="Folder" title="Folder Claude works in; changing it starts a fresh conversation" onchange="setCwd(this.value)"></select>
+            <div class="extras-divider"></div>
+            <div class="extras-label">Run</div>
+            <select id="defer-select" class="defer-select" aria-label="When to run" title="Queue the prompt; it runs only once both 5-hour and 7-day usage are under the cap" onchange="_save('cap', this.value)">
+              <option value="">Now</option>
+              <option value="50">Queue · only under 50% of 5h &amp; 7d usage</option>
+              <option value="75">Queue · only under 75% of 5h &amp; 7d</option>
+              <option value="90">Queue · only under 90% of 5h &amp; 7d</option>
+            </select>
+            <div class="extras-divider"></div>
             <button class="extras-chip" onclick="fillChip('Fix the last error')">Fix last error</button>
             <button class="extras-chip" onclick="fillChip('Add tests for the code you just wrote')">Add tests</button>
             <button class="extras-chip" onclick="fillChip('Explain what you just did')">Explain</button>
@@ -392,8 +421,9 @@
             <button class="extras-chip" onclick="fillChip('What files did you change?')">Changed files</button>
           </div>
         </div>
-        <button id="plan-btn" onclick="planPrompt()">Plan</button>
+        <button id="plan-btn" onclick="sendPrompt('plan')">Plan</button>
         <button id="send-btn" onclick="sendPrompt()">Send</button>
+        <button id="stop-btn" onclick="stopRun()" style="display:none" aria-label="Stop the run">■ Stop</button>
         <button id="reset-btn" onclick="resetSession()" title="Start fresh conversation" aria-label="Reset conversation">⟲</button>
       </div>
     </div>
@@ -406,7 +436,7 @@
         <button class="agent-tab active" data-agent="default" onclick="switchAgent('default')">default</button>
         <button class="tab-add" onclick="addAgentTab()" title="New agent" aria-label="New agent">+</button>
       </div>
-      <div class="proj-head">CLAUDE_PHONE</div>
+      <div class="proj-head" id="proj-head">WORKSPACE</div>
       <div class="explorer-search-wrap">
         <input id="explorer-search" class="explorer-search" type="search" inputmode="search"
                placeholder="Search files…" autocomplete="off" autocapitalize="off" spellcheck="false"
@@ -419,12 +449,12 @@
 
   <!-- Status bar -->
   <div class="statusbar">
-    <span class="sb-seg">⑂ feature/assembly-orchestrator</span>
+    <span class="sb-seg">📁 <span id="sb-cwd">—</span></span>
     <span class="sb-seg">✳ <span id="sb-model">opus</span></span>
     <span class="sb-seg">🔓 <span id="sb-mode">auto</span></span>
     <span class="sb-right">
       <span class="sb-seg" id="sb-agent">default</span>
-      <span class="sb-seg">UTF-8</span>
+      <span class="sb-seg" id="sb-limits"></span>
     </span>
   </div>
 </div>
@@ -489,54 +519,110 @@ function telemetry(eventType, payload) {
   } catch (_) {}
 }
 
+function _save(key, value) {
+  try { localStorage.setItem('phone.' + key, value); } catch (_) {}
+}
+function _load(key) {
+  try { return localStorage.getItem('phone.' + key); } catch (_) { return null; }
+}
+
 // ── Agent tabs ──────────────────────────────────────────────────────────────
 let _agentId = 'default';
 let _clearedAtIndex = 0;
 let _lastHistoryLen = 0;
 let _agentTabNames = ['default'];
 
-// In-flight SSE streams: { controller: AbortController, agentId: string }
-const _inflightStreams = new Set();
-
-function _trackStream(agentId) {
-  const stream = { controller: new AbortController(), agentId };
-  _inflightStreams.add(stream);
-  return stream;
-}
+// Runs keep going server-side when the tab changes; readers only render while _view is the one they started in.
+let _view = 0;
+let _renderingView = -1;
+let _runSeq = 0;
+const _running = new Map();  // agentId -> token of the run this page is tracking
+const _localQueue = [];      // { agentId, prompt, mode } waiting for that agent's run to end
 
 function switchAgent(id) {
   const prev = _agentId;
   _agentId = id;
-  // Abort in-flight streams that belong to other agents so their
-  // output can't bleed into this agent's feed.
-  for (const stream of Array.from(_inflightStreams)) {
-    if (stream.agentId !== id) {
-      _inflightStreams.delete(stream);
-      try { stream.controller.abort(); } catch (_) {}
-    }
-  }
+  _view++;
+  _save('agent', id);
   document.querySelectorAll('.agent-tab').forEach(b => b.classList.toggle('active', b.dataset.agent === id));
+  document.getElementById('etab-agent').textContent = id;
+  document.getElementById('sb-agent').textContent = id;
   clearFeed();
+  hideTodos();
+  updateBusy();
   loadHistory();
-  telemetry('agent_tab_switched', { from: prev, to: id });
+  if (prev !== id) telemetry('agent_tab_switched', { from: prev, to: id });
+}
+
+function _addTabButton(id) {
+  _agentTabNames.push(id);
+  _save('agents', JSON.stringify(_agentTabNames));
+  const bar = document.getElementById('tab-bar');
+  const btn = document.createElement('button');
+  btn.className = 'agent-tab';
+  btn.dataset.agent = id;
+  btn.textContent = id;
+  btn.onclick = () => switchAgent(id);
+  bar.insertBefore(btn, bar.querySelector('.tab-add'));
 }
 
 function addAgentTab() {
   const name = prompt('Agent name:');
   if (!name || !name.trim()) return;
   const id = name.trim().replace(/\s+/g, '-').toLowerCase();
-  if (_agentTabNames.includes(id)) { switchAgent(id); return; }
-  _agentTabNames.push(id);
-  const bar = document.getElementById('tab-bar');
-  const addBtn = bar.querySelector('.tab-add');
-  const btn = document.createElement('button');
-  btn.className = 'agent-tab';
-  btn.dataset.agent = id;
-  btn.textContent = id;
-  btn.onclick = () => switchAgent(id);
-  bar.insertBefore(btn, addBtn);
+  if (!_agentTabNames.includes(id)) {
+    _addTabButton(id);
+    telemetry('agent_tab_created', { agent_id: id });
+  }
   switchAgent(id);
-  telemetry('agent_tab_created', { agent_id: id });
+}
+
+function updateBusy() {
+  const busy = _running.has(_agentId);
+  document.getElementById('stop-btn').style.display = busy ? '' : 'none';
+  document.getElementById('spinner').style.display = busy ? 'block' : 'none';
+  document.getElementById('plan-btn').style.display = busy ? 'none' : '';
+  document.getElementById('reset-btn').style.display = busy ? 'none' : '';
+  renderLocalQueue();
+}
+
+function renderLocalQueue() {
+  document.getElementById('local-queue').replaceChildren(..._localQueue.filter(q => q.agentId === _agentId).map(q => {
+    const row = document.createElement('div');
+    row.className = 'lq-item';
+    const text = document.createElement('span');
+    text.textContent = '❯ ' + q.prompt + (q.mode === 'plan' ? '  (plan)' : '');
+    const remove = document.createElement('button');
+    remove.textContent = '×';
+    remove.title = 'Remove from queue';
+    remove.onclick = () => { _localQueue.splice(_localQueue.indexOf(q), 1); renderLocalQueue(); };
+    row.append(text, remove);
+    return row;
+  }));
+}
+
+// A run ended: stop tracking it, then start the agent's next locally queued prompt.
+function endRun(agentId, token) {
+  if (_running.get(agentId) !== token) return;
+  _running.delete(agentId);
+  updateBusy();
+  const i = _localQueue.findIndex(q => q.agentId === agentId);
+  if (i < 0) return;
+  const [next] = _localQueue.splice(i, 1);
+  setTimeout(() => submit(next.prompt, agentId, next.mode));
+}
+
+async function stopRun() {
+  const mine = _localQueue.filter(q => q.agentId === _agentId);
+  if (mine.length) {
+    mine.forEach(q => _localQueue.splice(_localQueue.indexOf(q), 1));
+    const ta = document.getElementById('prompt');
+    ta.value = [...mine.map(q => q.prompt), ta.value].filter(t => t.trim()).join('\n\n');
+    renderLocalQueue();
+  }
+  try { await apiFetch(`/task/stop/${encodeURIComponent(_agentId)}`, { method: 'POST' }); }
+  catch (err) { showToast('Stop failed: ' + err.message); }
+  telemetry('run_stopped', { agent_id: _agentId });
 }
 
 // ── Options dropdown ─────────────────────────────────────────────────────────
@@ -558,8 +644,10 @@ let _model = 'opus';
 function selectModel(m) {
   const prev = _model;
   _model = m;
+  _save('model', m);
   document.querySelectorAll('.model-btn').forEach(b => b.classList.toggle('active', b.dataset.model === m));
-  telemetry('model_changed', { from: prev, to: m });
+  document.getElementById('sb-model').textContent = m;
+  if (prev !== m) telemetry('model_changed', { from: prev, to: m });
 }
 
 // Permission mode for the next task: auto | acceptEdits | plan.
@@ -568,39 +656,162 @@ let _mode = 'auto';
 function selectMode(m) {
   const prev = _mode;
   _mode = m;
+  _save('mode', m);
   document.querySelectorAll('.mode-btn').forEach(b => b.classList.toggle('active', b.dataset.mode === m));
   const seg = document.getElementById('sb-mode');
   if (seg) seg.textContent = _MODE_LABELS[m] || m;
-  telemetry('mode_changed', { from: prev, to: m });
+  if (prev !== m) telemetry('mode_changed', { from: prev, to: m });
+}
+
+// ── Folder ───────────────────────────────────────────────────────────────────
+let _cwd = '';
+let _workspace = '';
+
+function folderLabel(path) {
+  if (_workspace && path.startsWith(_workspace + '/')) return path.slice(_workspace.length + 1);
+  return path.split('/').filter(Boolean).pop() || path;
+}
+
+function setCwd(path) {
+  _cwd = path;
+  _save('cwd', path);
+  const sel = document.getElementById('cwd-select');
+  if (![...sel.options].some(o => o.value === path)) sel.add(new Option(folderLabel(path), path));
+  sel.value = path;
+  document.getElementById('sb-cwd').textContent = folderLabel(path);
+  document.getElementById('tb-folder').textContent = folderLabel(path);
+}
+
+async function loadFolders() {
+  try {
+    const cfg = await apiFetch('/config').then(r => r.json());
+    _workspace = cfg.workspace;
+    document.getElementById('proj-head').textContent = folderLabel(cfg.workspace).toUpperCase();
+    const top = await apiFetch('/files?path=').then(r => r.json()).catch(() => ({}));
+    const paths = new Set([cfg.session_cwd, cfg.workspace, ...(top.dirs || []).map(d => `${cfg.workspace}/${d.path}`)]);
+    document.getElementById('cwd-select').replaceChildren(...[...paths].map(p => new Option(folderLabel(p), p)));
+    setCwd(_cwd || cfg.session_cwd);
+  } catch (_) {}
+}
+
+// ── Usage limits ─────────────────────────────────────────────────────────────
+function renderLimits(limits) {
+  if (!limits) return;
+  const fmt = (label, w) => {
+    if (!w) return '';
+    const at = w.resets_at ? new Date(w.resets_at * 1000) : null;
+    const when = !at ? '' : at - Date.now() > 86400e3 ? at.toLocaleDateString([], { weekday: 'short' })
+      : at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+    return `${label} ${Math.round(w.used_percentage)}%` + (when ? `·${when}` : '');
+  };
+  document.getElementById('sb-limits').textContent = [fmt('5h', limits.five_hour), fmt('7d', limits.seven_day)].filter(Boolean).join('  ');
+}
+
+function usageText(data) {
+  const l = data.limits || (data.usage ? { five_hour: data.usage } : {});
+  const bits = [['5h', l.five_hour], ['7d', l.seven_day]].filter(([, w]) => w).map(([k, w]) => `${w.used_percentage}% of ${k}`);
+  return bits.length ? bits.join(' · ') + ' used' : '—';
 }
 
 // ── Rate-limit state ────────────────────────────────────────────────────────
 let _rateLimitResetAt = null;
-let _pendingPrompt    = null;
 let _countdownTimer   = null;
 let _pollTimer        = null;
+let _drainTimer       = null;
+
+function deferFields() {
+  const cap = Number(document.getElementById('defer-select').value) || 0;
+  return cap ? { defer: true, max_usage: cap } : {};
+}
 
 function showRateLimitBanner(resetAtIso, message) {
   _rateLimitResetAt = resetAtIso ? new Date(resetAtIso) : null;
-  document.getElementById('send-btn').disabled = true;
+  document.getElementById('send-btn').textContent = 'Queue';
+  document.getElementById('rl-title').textContent = '⏳ Claude usage limit reached';
   const banner = document.getElementById('rate-limit-banner');
   const body   = document.getElementById('rl-body');
   banner.style.display = 'block';
   body.textContent = _rateLimitResetAt
-    ? `Resets at ${_rateLimitResetAt.toLocaleTimeString()} — will resume automatically.`
+    ? `Resets at ${_rateLimitResetAt.toLocaleTimeString()} — queued prompts run automatically; you'll get an email.`
     : (message || 'Waiting for limit to reset…');
+  loadQueue();
   _startCountdown();
   _startRateLimitPolling();
 }
 
+// Deferred (usage-capped) prompts waiting while not limited: same panel, usage instead of a countdown.
+function showQueuePanel(status) {
+  document.getElementById('rl-title').textContent = '⏱ Queued prompts';
+  document.getElementById('rl-countdown').textContent = status ? usageText(status) : '—';
+  document.getElementById('rl-body').textContent = "Capped prompts run automatically once both 5h and 7d usage are under their cap; you'll get an email.";
+  document.getElementById('rate-limit-banner').style.display = 'block';
+  loadQueue();
+  _watchDrain();
+}
+
+async function loadQueue() {
+  try { renderQueue(await apiFetch('/queue').then(r => r.json())); } catch (_) {}
+}
+
+function renderQueue(data) {
+  renderLimits(data.limits);
+  if (!data.is_limited) document.getElementById('rl-countdown').textContent = usageText(data);
+  document.getElementById('rl-queue').replaceChildren(...data.queue.map((e, i) => {
+    const li = document.createElement('li');
+    const text = document.createElement('span');
+    const cap = e.max_usage ? ` ≤${e.max_usage}%` : '';
+    text.textContent = `${i + 1}. [${e.agent_id}]${cap} ${e.prompt}`;
+    const remove = document.createElement('button');
+    remove.textContent = '✕';
+    remove.title = 'Remove from queue';
+    remove.onclick = () => apiFetch(`/queue/${e.id}`, { method: 'DELETE' }).catch(() => {}).then(loadQueue);
+    li.append(text, remove);
+    return li;
+  }));
+}
+
+// The server runs the queue itself; a JSON reply from /task means the prompt was queued.
+async function handleQueued(resp) {
+  if (!(resp.headers.get('content-type') || '').includes('application/json')) return false;
+  const data = await resp.json();
+  if (!data.queued) return false;
+  if (data.is_limited === false) {
+    addFeedItem('text', 'Queued', `#${data.position} — runs automatically once both 5h and 7d usage are under ${data.max_usage}%; you'll get an email.`);
+    showQueuePanel(null);
+    setStatus('live');
+    telemetry('prompt_queued', { position: data.position, max_usage: data.max_usage });
+    return true;
+  }
+  const at = data.reset_at ? ` at ${new Date(data.reset_at).toLocaleTimeString()}` : '';
+  addFeedItem('text', 'Queued', `#${data.position} — runs automatically after the limit resets${at}; you'll get an email.`);
+  showRateLimitBanner(data.reset_at, null);
+  setStatus('limited');
+  telemetry('prompt_queued', { position: data.position });
+  return true;
+}
+
+function _watchDrain() {
+  clearInterval(_drainTimer);
+  _drainTimer = setInterval(async () => {
+    try {
+      const q = await apiFetch('/queue').then(r => r.json());
+      if (q.is_limited) { clearInterval(_drainTimer); showRateLimitBanner(q.reset_at, null); setStatus('limited'); }
+      else if (q.queued === 0) { clearInterval(_drainTimer); hideRateLimitBanner(); loadHistory(); }
+      else renderQueue(q);
+    } catch (_) {}
+  }, 15000);
+}
+
 function hideRateLimitBanner() {
-  document.getElementById('send-btn').disabled = false;
+  document.getElementById('send-btn').textContent = 'Send';
   document.getElementById('rate-limit-banner').style.display = 'none';
   _rateLimitResetAt = null;
   clearInterval(_countdownTimer);
   clearInterval(_pollTimer);
+  clearInterval(_drainTimer);
   _countdownTimer = null;
   _pollTimer = null;
+  _drainTimer = null;
 }
 
 function _startCountdown() {
@@ -626,14 +837,12 @@ function _startRateLimitPolling() {
         clearInterval(_pollTimer);
         hideRateLimitBanner();
         setStatus('live');
-        addFeedItem('done', 'Rate Limit', 'Usage limit reset — ready to continue');
-        if (_pendingPrompt) {
-          const prompt = _pendingPrompt;
-          _pendingPrompt = null;
-          document.getElementById('prompt').value = prompt;
-          addFeedItem('text', 'Auto-resume', 'Resubmitting queued prompt…');
-          setTimeout(sendPrompt, 1000);
-        }
+        addFeedItem('done', 'Rate Limit', data.queued
+          ? 'Usage limit reset — running queued prompts; results appear in history'
+          : 'Usage limit reset — ready to continue');
+        if (data.queued) _watchDrain();
+      } else {
+        loadQueue();
       }
     } catch (_) {}
   }, 10000);
@@ -675,27 +884,31 @@ function fmtTime(iso) {
   catch { return ''; }
 }
 
-// Simple markdown → HTML (bold, italic, inline code, code blocks, newlines)
+// Small markdown → HTML: code blocks, inline code, headings, lists, bold, italic, links.
 function renderMd(text) {
-  let s = escHtml(text);
-  // Code blocks
-  s = s.replace(/```[\w]*\n?([\s\S]*?)```/g, '<pre><code>$1</code></pre>');
-  // Inline code
-  s = s.replace(/`([^`]+)`/g, '<code>$1</code>');
-  // Bold
-  s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
-  // Italic
-  s = s.replace(/\*([^*]+)\*/g, '<em>$1</em>');
-  // Newlines (outside pre blocks)
-  s = s.replace(/\n/g, '<br>');
-  return s;
+  const kept = [];
+  const keep = html => `\u0000${kept.push(html) - 1}\u0000`;
+  return escHtml(text)
+    .replace(/```[\w-]*\n?([\s\S]*?)```/g, (_, c) => keep(`<pre><code>${c}</code></pre>`))
+    .replace(/`([^`\n]+)`/g, (_, c) => keep(`<code>${c}</code>`))
+    .replace(/^#{1,6} +(.+)$/gm, '<strong>$1</strong>')
+    .replace(/^ *([-*+]|\d+\.) +/gm, (_, m) => '&nbsp;&nbsp;' + (/\d/.test(m) ? m : '•') + ' ')
+    .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>')
+    .replace(/(^|[^\w*])[*_]([^*_\n]+)[*_](?![\w*])/g, '$1<em>$2</em>')
+    .replace(/\[([^\]\n]+)\]\((https?:[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>')
+    .replace(/\n/g, '<br>')
+    .replace(/\u0000(\d+)\u0000/g, (_, i) => kept[i]);
 }
 
 // ── Conversation history ─────────────────────────────────────────────────────
 async function loadHistory() {
+  const agentId = _agentId, view = _view;
   try {
-    const data = await apiFetch(`/history/${encodeURIComponent(_agentId)}`).then(r => r.json());
+    const data = await apiFetch(`/history/${encodeURIComponent(agentId)}`).then(r => r.json());
+    if (view !== _view) return;
     renderHistory(data.history || []);
+    renderLimits(data.stats && data.stats.limits);
+    if (data.running && _renderingView !== view) followLive(agentId, data.running);
   } catch (_) {}
 }
 
@@ -749,6 +962,7 @@ function clearHistory() {
 
 // ── Feed ─────────────────────────────────────────────────────────────────────
 let _hasFeed = false;
+let _lastText = '';
 // Maps tool_use_id → feed item element (for bash expansion)
 const _toolFeedItems = {};
 // Maps tool_use_id → preview URL for an HTML Write, loaded once the write
@@ -758,6 +972,7 @@ const _pendingPreview = {};
 function clearFeed() {
   document.getElementById('feed-list').innerHTML = '<div class="feed-empty">No activity yet</div>';
   _hasFeed = false;
+  _lastText = '';
   // Clear the bash expansion index to avoid holding detached DOM nodes
   for (const k of Object.keys(_toolFeedItems)) delete _toolFeedItems[k];
   for (const k of Object.keys(_pendingPreview)) delete _pendingPreview[k];
@@ -780,6 +995,14 @@ function addFeedItem(type, label, summary, elapsed_ms, toolUseId) {
   if (type === 'tool' && toolUseId) {
     _toolFeedItems[toolUseId] = el;
   }
+  return el;
+}
+
+function addMdItem(type, label, text) {
+  const el = addFeedItem(type, label, '');
+  const summary = el.querySelector('.feed-summary');
+  summary.classList.add('md');
+  summary.innerHTML = renderMd(text);
   return el;
 }
 
@@ -859,119 +1082,142 @@ async function readSSE(resp, onEvent) {
 }
 
 // ── Send prompt ───────────────────────────────────────────────────────────────
-async function sendPrompt() {
-  // Plan mode routes through the richer plan overlay (refine / accept) flow.
-  if (_mode === 'plan') return planPrompt();
-
+// While this agent is busy the prompt waits in a client-side queue and runs when the run ends.
+function sendPrompt(mode = _mode) {
   const textarea = document.getElementById('prompt');
   const prompt = textarea.value.trim();
   if (!prompt) return;
-
-  const btn     = document.getElementById('send-btn');
-  const spinner = document.getElementById('spinner');
-
-  btn.disabled = true;
-  spinner.style.display = 'block';
-  setStatus('working');
-  _pendingPrompt = prompt;
   textarea.value = '';
+  if (_running.has(_agentId)) {
+    _localQueue.push({ agentId: _agentId, prompt, mode });
+    renderLocalQueue();
+    return;
+  }
+  submit(prompt, _agentId, mode);
+}
 
-  // Echo the prompt as a terminal command line; tool calls stream in below it.
-  addFeedItem('prompt', '❯', prompt);
+function submit(prompt, agentId, mode) {
+  return mode === 'plan' ? planPrompt(prompt, agentId) : runPrompt(prompt, agentId, mode);
+}
 
-  telemetry('prompt_sent', { prompt_len: prompt.length, model: _model, agent_id: _agentId });
-
-  const stream = _trackStream(_agentId);
-
+// POST /task and feed its events to onEvent while the view is unchanged; resolves true if it streamed in view.
+// A dropped stream rejects with err.dropped, err.since and err.token so the caller can re-attach to the run.
+async function postTask(agentId, body, onEvent) {
+  const token = ++_runSeq, view = _view;
+  _running.set(agentId, token);
+  _renderingView = view;
+  updateBusy();
+  let since = 0, dropped = false;
   try {
     const resp = await apiFetch('/task', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ prompt, agent_id: _agentId, model: _model, mode: _mode }),
-      signal: stream.controller.signal,
+      body: JSON.stringify({ agent_id: agentId, model: _model, ...(_cwd ? { cwd: _cwd } : {}), ...body }),
     });
-
     if (!resp.ok) {
       const err = await resp.json().catch(() => ({}));
       throw new Error(err.detail || `HTTP ${resp.status}`);
     }
-
-    await readSSE(resp, event => handleEvent(event, stream.agentId));
-
-    if (!_rateLimitResetAt) {
-      setStatus('live');
-      _pendingPrompt = null;
+    if (await handleQueued(resp)) return false;
+    try {
+      await readSSE(resp, event => { since++; if (view === _view) onEvent(event); });
+    } catch (err) {
+      dropped = true;
+      throw Object.assign(err, { dropped, since, token });
     }
+    return view === _view;
+  } finally {
+    if (_renderingView === view) _renderingView = -1;
+    if (!dropped) endRun(agentId, token);
+  }
+}
 
+async function runPrompt(prompt, agentId, mode) {
+  const view = _view;
+  if (agentId === _agentId) {
+    setStatus('working');
+    addFeedItem('prompt', '❯', prompt);
+    _lastText = '';
+  }
+  telemetry('prompt_sent', { prompt_len: prompt.length, model: _model, agent_id: agentId });
+  try {
+    if (await postTask(agentId, { prompt, mode, ...deferFields() }, handleEvent) && !_rateLimitResetAt) setStatus('live');
   } catch (err) {
-    if (err.name === 'AbortError') {
-      // Stream cancelled by an agent-tab switch — not an error.
-      if (!_rateLimitResetAt) setStatus('live');
-    } else {
+    if (err.dropped) {
+      if (view === _view) addFeedItem('status', '', 'Reconnecting — Claude is still working…');
+      followLive(agentId, null, err.since, err.token, view);
+    } else if (view === _view) {
       setStatus('error');
       addFeedItem('error', 'Error', err.message);
       showToast(err.message);
     }
-  } finally {
-    _inflightStreams.delete(stream);
-    btn.disabled = false;
-    spinner.style.display = 'none';
   }
+}
+
+// Follow the agent's run in flight via /task/live, retrying every few seconds for up to 30 min.
+async function followLive(agentId, prompt, since = 0, token = _running.get(agentId) || ++_runSeq, view = _view) {
+  _running.set(agentId, token);
+  if (view === _view) {
+    _renderingView = view;
+    updateBusy();
+    setStatus('working');
+    if (prompt) addFeedItem('prompt', '❯', prompt);
+  }
+  const giveUpAt = Date.now() + 30 * 60e3;
+  let finished = false;
+  while (!finished && Date.now() < giveUpAt) {
+    try {
+      const resp = await apiFetch(`/task/live/${encodeURIComponent(agentId)}?since=${since}`);
+      if (resp.status === 204) break;
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      await readSSE(resp, event => {
+        since++;
+        if (event.type === 'done' || event.type === 'error') finished = true;
+        if (view === _view) handleEvent(event);
+      });
+      if (!finished) finished = !(await apiFetch(`/history/${encodeURIComponent(agentId)}`).then(r => r.json())).running;
+    } catch (_) {}
+    if (!finished) await new Promise(r => setTimeout(r, 3000));
+  }
+  if (view === _view) {
+    _renderingView = -1;
+    if (!_rateLimitResetAt) setStatus('live');
+  }
+  endRun(agentId, token);
 }
 
 // ── Plan mode ─────────────────────────────────────────────────────────────────
 let _planOrigPrompt = '';
 
-async function planPrompt() {
-  const textarea = document.getElementById('prompt');
-  const prompt = textarea.value.trim();
-  if (!prompt) return;
+// Run a read-only plan prompt; resolves to the plan text, or null if it was queued or the tab changed.
+async function collectPlan(agentId, prompt) {
+  let text = '', error = null;
+  const shown = await postTask(agentId, { prompt, mode: 'plan' }, event => {
+    if (event.type === 'text' && event.content) text += (text ? '\n\n' : '') + event.content;
+    if (event.type === 'done' && !text) text = event.result || '(no plan returned)';
+    if (event.type === 'error') error = new Error(event.message || 'Unknown stream error');
+  });
+  if (error) throw error;
+  return shown ? text : null;
+}
 
-  const sendBtn = document.getElementById('send-btn');
-  const planBtn = document.getElementById('plan-btn');
-  const spinner = document.getElementById('spinner');
-  sendBtn.disabled = true; planBtn.disabled = true;
-  spinner.style.display = 'block';
-  setStatus('working');
+async function planPrompt(prompt, agentId) {
+  const view = _view;
   _planOrigPrompt = prompt;
-  textarea.value = '';
-
-  addFeedItem('prompt', '❯', prompt + '  (plan)');
-
-  let planText = '';
-  let streamError = null;
-  const stream = _trackStream(_agentId);
-
+  if (agentId === _agentId) {
+    setStatus('working');
+    addFeedItem('prompt', '❯', prompt + '  (plan)');
+  }
   try {
-    const resp = await apiFetch('/task', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ prompt, agent_id: _agentId, model: _model, plan_mode: true }),
-      signal: stream.controller.signal,
-    });
-    if (!resp.ok) {
-      const err = await resp.json().catch(() => ({}));
-      throw new Error(err.detail || `HTTP ${resp.status}`);
-    }
-    await readSSE(resp, event => {
-      if (event.type === 'text' && event.content) planText += (planText ? '\n\n' : '') + event.content;
-      if (event.type === 'done' && !planText) planText = event.result || '(no plan returned)';
-      if (event.type === 'error') streamError = new Error(event.message || 'Unknown stream error');
-    });
-    if (streamError) throw streamError;
+    const plan = await collectPlan(agentId, prompt);
+    if (plan == null) return;
     setStatus('live');
-    showPlanOverlay(planText);
+    showPlanOverlay(plan);
   } catch (err) {
-    if (err.name === 'AbortError') {
-      setStatus('live');
-    } else {
+    if (view === _view) {
       setStatus('error');
       showToast('Plan failed: ' + err.message);
     }
-  } finally {
-    _inflightStreams.delete(stream);
-    sendBtn.disabled = false; planBtn.disabled = false;
-    spinner.style.display = 'none';
   }
 }
 
@@ -987,15 +1233,25 @@ function closePlanOverlay() {
   if (!promptEl.value.trim()) promptEl.value = _planOrigPrompt;
 }
 
+// Run the plan as shown (refinements included); plan mode itself cannot make changes, so it runs as auto.
 function acceptPlan() {
+  const feedback = document.getElementById('plan-refine').value.trim();
+  const plan = document.getElementById('plan-text').textContent + (feedback ? `\n\nAlso: ${feedback}` : '');
   document.getElementById('plan-overlay').classList.remove('open');
-  document.getElementById('prompt').value = _planOrigPrompt;
-  sendPrompt();
+  const mode = _mode === 'plan' ? 'auto' : _mode;
+  const prompt = `Carry out this plan:\n\n${plan}`;
+  if (_running.has(_agentId)) {
+    _localQueue.push({ agentId: _agentId, prompt, mode });
+    renderLocalQueue();
+  } else {
+    runPrompt(prompt, _agentId, mode);
+  }
 }
 
 async function refinePlan() {
   const feedback = document.getElementById('plan-refine').value.trim();
   if (!feedback) return;
+  if (_running.has(_agentId)) { showToast('Wait for the current run to finish'); return; }
 
   const refineBtn = document.getElementById('plan-refine-btn');
   refineBtn.disabled = true;
@@ -1003,41 +1259,21 @@ async function refinePlan() {
 
   const currentPlan = document.getElementById('plan-text').textContent;
   const metaPrompt = `Here is my current plan:\n\n${currentPlan}\n\nFeedback: ${feedback}\n\nPlease update the plan based on this feedback.`;
-
-  let newPlanText = '';
-  let streamError = null;
-  const stream = _trackStream(_agentId);
   try {
-    const resp = await apiFetch('/task', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ prompt: metaPrompt, agent_id: _agentId, model: _model, plan_mode: true }),
-      signal: stream.controller.signal,
-    });
-    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-    await readSSE(resp, event => {
-      if (event.type === 'text' && event.content) newPlanText += (newPlanText ? '\n\n' : '') + event.content;
-      if (event.type === 'done' && !newPlanText) newPlanText = event.result || '';
-      if (event.type === 'error') streamError = new Error(event.message || 'Unknown stream error');
-    });
-    if (streamError) throw streamError;
-    if (newPlanText) {
-      document.getElementById('plan-text').textContent = newPlanText;
+    const plan = await collectPlan(_agentId, metaPrompt);
+    if (plan) {
+      document.getElementById('plan-text').textContent = plan;
       document.getElementById('plan-refine').value = '';
     }
   } catch (err) {
-    if (err.name !== 'AbortError') showToast('Refine failed: ' + err.message);
+    showToast('Refine failed: ' + err.message);
   } finally {
-    _inflightStreams.delete(stream);
     refineBtn.disabled = false;
     refineBtn.textContent = 'Refine';
   }
 }
 
-function handleEvent(event, originAgentId) {
-  // Drop events from streams whose agent is no longer the active tab
-  // so one agent's output can't bleed into another agent's feed.
-  if (originAgentId != null && originAgentId !== _agentId) return;
+function handleEvent(event) {
   if (!event || typeof event !== 'object') return;
 
   if (event.type === 'status') {
@@ -1116,8 +1352,15 @@ function handleEvent(event, originAgentId) {
   } else if (event.type === 'todos') {
     renderTodos(event.items);
 
+  } else if (event.type === 'thinking') {
+    addFeedItem('thinking', 'Thinking', String(event.content || ''));
+
   } else if (event.type === 'text') {
-    addFeedItem('text', 'Thinking', String(event.content || '').slice(0, 4000));
+    _lastText = String(event.content || '').trim();
+    addMdItem('text', 'Claude', _lastText);
+
+  } else if (event.type === 'limits') {
+    renderLimits(event);
 
   } else if (event.type === 'usage') {
     const cost = event.total_cost_usd != null ? '$' + event.total_cost_usd.toFixed(4) : '';
@@ -1133,7 +1376,10 @@ function handleEvent(event, originAgentId) {
       delete _pendingPreview[id];
       updatePreview(url);
     }
-    addFeedItem('done', 'Done', String(event.result || '').slice(0, 400) || '✓');
+    // The final answer usually repeats the last text block; print it once.
+    const result = String(event.result || '').trim();
+    if (result && result !== _lastText) addMdItem('done', 'Done', result);
+    else addFeedItem('done', 'Done', '✓');
     telemetry('task_completed', { result_len: (event.result || '').length });
 
   } else if (event.type === 'error') {
@@ -1143,7 +1389,7 @@ function handleEvent(event, originAgentId) {
 
   } else if (event.type === 'rate_limited') {
     setStatus('limited');
-    addFeedItem('error', 'Rate Limited', `Usage limit hit — resumes at ${event.reset_at ? new Date(event.reset_at).toLocaleTimeString() : 'unknown'}`);
+    addFeedItem('error', 'Rate Limited', `Usage limit hit — prompt queued (#${event.queued || 1}); resumes automatically at ${event.reset_at ? new Date(event.reset_at).toLocaleTimeString() : 'unknown'}, you'll get an email`);
     showRateLimitBanner(event.reset_at, event.message);
     telemetry('rate_limited_shown', { reset_at: event.reset_at });
   }
@@ -1453,8 +1699,11 @@ async function openSessions() {
   overlay.classList.add('open');
   telemetry('sessions_opened', {});
   try {
-    const data = await apiFetch('/sessions').then(r => r.json());
-    renderSessions(data.sessions || []);
+    const [mine, local] = await Promise.all([
+      apiFetch('/sessions').then(r => r.json()),
+      apiFetch(`/sessions/local?cwd=${encodeURIComponent(_cwd)}`).then(r => r.json()).catch(() => ({})),
+    ]);
+    renderSessions(mine.sessions || [], local.sessions || []);
   } catch (err) {
     list.innerHTML = `<div class="sess-empty">Error: ${escHtml(err.message)}</div>`;
   }
@@ -1464,57 +1713,67 @@ function closeSessions() {
   document.getElementById('sessions-overlay').classList.remove('open');
 }
 
-function renderSessions(sessions) {
+function _sessRow(s, who, local) {
+  const row = document.createElement('button');
+  row.type = 'button';
+  row.className = 'sess-row';
+  const title = document.createElement('div');
+  title.className = 'sess-title';
+  title.textContent = s.title || '(no prompt)';
+  const meta = document.createElement('div');
+  meta.className = 'sess-meta';
+  const when = document.createElement('span');
+  when.textContent = fmtWhen(s.last_ts);
+  const info = document.createElement('span');
+  const msgs = Math.ceil((s.turn_count || 0) / 2);
+  info.textContent = `${msgs} msg${msgs === 1 ? '' : 's'} · ${who}`;
+  meta.append(when, info);
+  row.append(title, meta);
+  row.addEventListener('click', () => openPastChat(s, local));
+  return row;
+}
+
+// Chats run through this server, then Claude Code's own sessions for the current folder.
+function renderSessions(sessions, local) {
   const list = document.getElementById('sessions-list');
+  const known = new Set(sessions.map(s => s.session_id));
+  local = local.filter(s => !known.has(s.session_id));
   list.textContent = '';
-  if (!sessions.length) {
+  if (!sessions.length && !local.length) {
     list.innerHTML = '<div class="sess-empty">No previous chats yet.</div>';
     return;
   }
-  for (const s of sessions) {
-    const row = document.createElement('button');
-    row.type = 'button';
-    row.className = 'sess-row';
-
-    const title = document.createElement('div');
-    title.className = 'sess-title';
-    title.textContent = s.title || '(no prompt)';
-    row.appendChild(title);
-
-    const meta = document.createElement('div');
-    meta.className = 'sess-meta';
-    const when = document.createElement('span');
-    when.textContent = fmtWhen(s.last_ts);
-    const info = document.createElement('span');
-    const msgs = Math.ceil((s.turn_count || 0) / 2);
-    info.textContent = `${msgs} msg${msgs === 1 ? '' : 's'} · ${s.agent_id}`;
-    meta.appendChild(when);
-    meta.appendChild(info);
-    row.appendChild(meta);
-
-    row.addEventListener('click', () => openPastChat(s));
-    list.appendChild(row);
+  for (const s of sessions) list.appendChild(_sessRow(s, s.agent_id, false));
+  if (local.length) {
+    const head = document.createElement('div');
+    head.className = 'sess-head';
+    head.textContent = `Claude Code sessions in ${folderLabel(_cwd)}`;
+    list.appendChild(head);
+    for (const s of local) list.appendChild(_sessRow(s, 'claude code', true));
   }
 }
 
-// Reopen a past chat in the current tab: restore its transcript and make it the
+// Reopen a past chat in the current tab: restore its transcript and folder, and make it the
 // --resume target so the next prompt continues it.
-async function openPastChat(s) {
+async function openPastChat(s, local) {
   try {
-    const data = await apiFetch('/sessions/open', {
+    const resp = await apiFetch(local ? '/sessions/open-local' : '/sessions/open', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ session_id: s.session_id, agent_id: _agentId }),
-    }).then(r => r.json());
+      body: JSON.stringify({ session_id: s.session_id, agent_id: _agentId, ...(local ? { cwd: s.cwd } : {}) }),
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) throw new Error(data.detail || `HTTP ${resp.status}`);
+    if (data.cwd || s.cwd) setCwd(data.cwd || s.cwd);
     clearFeed();                 // drop any live feed from the current tab…
     _clearedAtIndex = 0;         // …but show the whole restored thread
     renderHistory(data.history || []);
     closeSessions();
     const term = document.getElementById('terminal');
     if (term) term.scrollTop = 0;
-    telemetry('past_chat_opened', { session_id: s.session_id, agent_id: _agentId });
+    telemetry('past_chat_opened', { session_id: s.session_id, agent_id: _agentId, local });
   } catch (err) {
-    alert('Could not open chat: ' + err.message);
+    showToast('Could not open chat: ' + err.message);
   }
 }
 
@@ -1540,17 +1799,28 @@ document.addEventListener('click', e => {
   }
 });
 
-// Initial load
+// Initial load: restore this phone's last settings, tabs and agent.
+try { JSON.parse(_load('agents') || '[]').filter(id => id !== 'default').forEach(_addTabButton); } catch (_) {}
+selectModel(_load('model') || _model);
+selectMode(_load('mode') || _mode);
+document.getElementById('defer-select').value = _load('cap') || '';
+_cwd = _load('cwd') || '';
 setStatus('live');
-loadHistory();
+const _savedAgent = _load('agent') || 'default';
+if (!_agentTabNames.includes(_savedAgent)) _addTabButton(_savedAgent);
+switchAgent(_savedAgent);
+loadFolders();
 telemetry('page_load', { referrer: document.referrer, screen: `${screen.width}x${screen.height}` });
 
 // Restore rate-limit banner on refresh
 apiFetch('/rate_limit_status').then(r => r.json()).then(data => {
+  renderLimits(data.limits);
   if (data.is_limited) {
     setStatus('limited');
     showRateLimitBanner(data.reset_at, null);
     addFeedItem('error', 'Rate Limited', 'Usage limit is still active — waiting for reset…');
+  } else if (data.queued) {
+    showQueuePanel(data);
   }
 }).catch(() => {});
 </script>

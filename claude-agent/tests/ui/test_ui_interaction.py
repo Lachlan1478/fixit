@@ -155,3 +155,80 @@ def test_reset_clears_ui(ui_page, route_task_sse):
 
     # Feed should be cleared (empty state or only the "Session" done item)
     expect(ui_page.locator("#history-list .history-empty")).to_be_visible(timeout=3_000)
+
+
+# ── Busy runs: client-side queue, stop, re-attach ─────────────────────────────
+
+@pytest.mark.ui
+def test_enter_while_busy_queues_then_runs_after_the_run(ui_page, route_task_sse):
+    route_task_sse(ui_page, [{"type": "done", "result": "queued ran"}])
+    ui_page.evaluate("() => { _running.set('default', 999); updateBusy(); }")
+    expect(ui_page.locator("#stop-btn")).to_be_visible()
+
+    ui_page.locator("#prompt").fill("next thing")
+    ui_page.locator("#prompt").press("Enter")
+    expect(ui_page.locator("#local-queue .lq-item")).to_have_text("❯ next thing×")
+    expect(ui_page.locator(".feed-item.done")).to_have_count(0)
+
+    ui_page.evaluate("() => endRun('default', 999)")
+    expect(ui_page.locator(".feed-item.done")).to_contain_text("queued ran")
+    expect(ui_page.locator("#local-queue .lq-item")).to_have_count(0)
+    expect(ui_page.locator("#stop-btn")).to_be_hidden()
+
+
+@pytest.mark.ui
+def test_stop_hands_queued_prompts_back(ui_page):
+    stopped = []
+    ui_page.route("**/task/stop/**", lambda r: (stopped.append(r.request.url), r.fulfill(status=200, content_type="application/json", body='{"stopped": true}')))
+    ui_page.evaluate("() => { _running.set('default', 999); updateBusy(); }")
+    for p in ("first", "second"):
+        ui_page.locator("#prompt").fill(p)
+        ui_page.locator("#prompt").press("Enter")
+
+    ui_page.locator("#stop-btn").click()
+
+    expect(ui_page.locator("#prompt")).to_have_value("first\n\nsecond")
+    expect(ui_page.locator("#local-queue .lq-item")).to_have_count(0)
+    assert stopped and stopped[0].endswith("/task/stop/default")
+
+
+@pytest.mark.ui
+def test_reattaches_to_a_run_in_flight(ui_page):
+    ui_page.route("**/history/**", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps({"history": [], "running": "long job"})))
+    ui_page.route("**/task/live/**", lambda r: r.fulfill(status=200, headers={"Content-Type": "text/event-stream"}, body=(
+        "data: " + json.dumps({"type": "tool", "name": "Bash", "summary": "Running tests"}) + "\n\n" + _done_sse())))
+
+    ui_page.evaluate("() => loadHistory()")
+
+    expect(ui_page.locator(".feed-item.prompt")).to_contain_text("long job")
+    expect(ui_page.locator(".feed-item.tool")).to_contain_text("Running tests")
+    expect(ui_page.locator(".feed-item.done")).to_be_visible()
+    expect(ui_page.locator("#stop-btn")).to_be_hidden()
+
+
+@pytest.mark.ui
+def test_accept_plan_runs_the_refined_plan_not_the_prompt(ui_page):
+    sent = []
+    ui_page.route("**/task", lambda r: (sent.append(r.request.post_data_json), r.fulfill(status=200, headers={"Content-Type": "text/event-stream"}, body=_done_sse())))
+    ui_page.evaluate("() => { selectMode('plan'); _planOrigPrompt = 'original ask'; showPlanOverlay('1. refined step'); }")
+
+    ui_page.locator("#plan-overlay button", has_text="Accept").click()
+
+    expect(ui_page.locator(".feed-item.done")).to_be_visible()
+    assert sent[0]["prompt"] == "Carry out this plan:\n\n1. refined step" and sent[0]["mode"] == "auto"
+
+
+@pytest.mark.ui
+def test_settings_survive_reload(ui_page):
+    ui_page.evaluate("() => { selectModel('haiku'); selectMode('acceptEdits'); }")
+    ui_page.reload()
+    ui_page.wait_for_load_state("networkidle")
+    assert ui_page.evaluate("() => [_model, _mode]") == ["haiku", "acceptEdits"]
+    expect(ui_page.locator("#sb-model")).to_have_text("haiku")
+
+
+@pytest.mark.ui
+def test_opening_a_busy_session_shows_the_error(ui_page):
+    ui_page.route("**/sessions/open", lambda r: r.fulfill(status=409, content_type="application/json", body=json.dumps({"detail": "This agent is running a task"})))
+    ui_page.evaluate("() => openPastChat({session_id: 'abc', title: 't'}, false)")
+    expect(ui_page.locator("#toast")).to_contain_text("This agent is running a task")

@@ -386,12 +386,12 @@ async def test_task_defer_held_while_usage_over_cap(client, monkeypatch):
     monkeypatch.setattr(cs, "stream_task", _never)
     monkeypatch.setattr(cs, "_last_limits", _usage(80))
 
-    body = (await client.post("/task", json={"prompt": "later", "defer": True, "max_usage": 50, "source": "dashboard"})).json()
+    body = (await client.post("/task", json={"prompt": "later", "defer": True, "max_usage": 50, "source": "dashboard", "mode": "acceptEdits"})).json()
     await asyncio.gather(*rl._kick_tasks)
     state = rl.get_state()
 
     assert called == [] and state.queue[0]["max_usage"] == 50 and state.is_limited is False
-    assert state.queue[0]["source"] == "dashboard"
+    assert state.queue[0]["source"] == "dashboard" and state.queue[0]["mode"] == "acceptEdits"
     assert state._watch_task is not None and not state._watch_task.done()
     listing = (await client.get("/queue")).json()
     assert listing["usage"]["used_percentage"] == 80 and listing["queue"][0]["id"] == body["id"]

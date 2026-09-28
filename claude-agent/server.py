@@ -153,7 +153,7 @@ async def run_task(request: TaskRequest):
 
     state = rl.get_state()
     if state.is_limited or request.defer:
-        entry = state.enqueue(request.prompt, agent_id, request.model, cwd, max_usage=request.max_usage, source=task_kwargs["source"])
+        entry = state.enqueue(request.prompt, agent_id, request.model, cwd, max_usage=request.max_usage, source=task_kwargs["source"], mode=mode)
         logger.info("Queued | agent=%s position=%d cap=%s prompt=%r", agent_id, len(state.queue), request.max_usage, request.prompt[:60])
         if not state.is_limited:
             rl.kick()

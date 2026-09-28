@@ -179,16 +179,28 @@ def test_todos_panel(ui_page, route_task_sse):
 # ── text / thinking card ─────────────────────────────────────────────────────
 
 @pytest.mark.ui
-def test_text_thinking_card(ui_page, route_task_sse):
+def test_thinking_and_markdown_text_cards(ui_page, route_task_sse):
+    answer = "## Result\n\n**bold** and `code`\n\n- one\n- two"
     route_task_sse(ui_page, [
-        {"type": "text", "content": "Let me think about this carefully..."},
-        {"type": "done", "result": "done"},
+        {"type": "thinking", "content": "Let me think about this carefully..."},
+        {"type": "text", "content": answer},
+        {"type": "done", "result": answer},
     ])
-    _send(ui_page, "think", ".feed-item.text")
+    _send(ui_page, "think", ".feed-item.done")
 
-    card = ui_page.locator(".feed-item.text").first
-    expect(card).to_be_visible()
-    expect(card.locator(".feed-label")).to_contain_text("Thinking")
+    expect(ui_page.locator(".feed-item.thinking .feed-summary")).to_have_text("Let me think about this carefully...")
+    text = ui_page.locator(".feed-item.text .feed-summary")
+    expect(text.locator("strong", has_text="bold")).to_be_visible()
+    expect(text.locator("code")).to_have_text("code")
+    expect(text).to_contain_text("• two")
+    expect(ui_page.locator(".feed-item.done .feed-summary")).to_have_text("✓")  # answer not printed twice
+
+
+@pytest.mark.ui
+def test_long_final_answer_is_not_truncated(ui_page, route_task_sse):
+    route_task_sse(ui_page, [{"type": "done", "result": "x" * 5000}])
+    _send(ui_page, "long", ".feed-item.done")
+    assert len(ui_page.locator(".feed-item.done .feed-summary").inner_text()) == 5000
 
 
 # ── done card ────────────────────────────────────────────────────────────────

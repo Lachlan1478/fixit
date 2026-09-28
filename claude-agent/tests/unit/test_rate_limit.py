@@ -298,14 +298,40 @@ async def test_handle_limit_hit_queues_front_and_notifies(monkeypatch):
     _entry(state, "already waiting")
     reset = datetime.now(timezone.utc) + timedelta(hours=3)
 
-    entry = await rl.handle_limit_hit(reset, "broken off", "desk", "opus", "/w/lifetracker", "dashboard")
+    entry = await rl.handle_limit_hit(reset, "broken off", "desk", "opus", "/w/lifetracker", "dashboard", "plan")
 
     assert state.is_limited and state.reset_at == reset
     assert [e["prompt"] for e in state.queue] == ["broken off", "already waiting"]
-    assert entry["id"] == state.queue[0]["id"] and entry["source"] == "dashboard"
+    assert entry["id"] == state.queue[0]["id"] and entry["source"] == "dashboard" and entry["mode"] == "plan"
     assert mails[0][0] == "Claude limit hit · lifetracker" and "2 prompt(s) queued" in mails[0][1]
     assert state._watch_task is not None and not state._watch_task.done()
     state._watch_task.cancel()
+
+
+async def test_queued_entry_runs_in_its_own_mode_and_old_entries_default_to_auto(monkeypatch):
+    import claude_session as cs
+    import notifications
+
+    modes, mails = [], []
+
+    async def fake_stream(prompt, agent_id, model, mode, **kw):
+        modes.append((prompt, mode))
+        yield {"type": "done", "result": "ok"}
+
+    async def fake_notify(message, subject=""):
+        mails.append(message)
+        return True
+
+    monkeypatch.setattr(cs, "stream_task", fake_stream)
+    monkeypatch.setattr(notifications, "send_notification", fake_notify)
+    state = rl.get_state()
+    state.enqueue("planned", "a", "opus", "/w/fixit", mode="plan")
+    state.queue.append({"id": "old", "prompt": "legacy", "agent_id": "a", "model": "opus", "cwd": "/w/fixit"})
+
+    await rl.drain_queue()
+
+    assert modes == [("planned", "plan"), ("legacy", "auto")]
+    assert "Mode: plan" in mails[0] and "Mode: auto" in mails[2]
 
 
 # ── Usage-capped deferral ─────────────────────────────────────────────────────
