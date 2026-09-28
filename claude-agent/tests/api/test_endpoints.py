@@ -502,3 +502,14 @@ async def test_files_rejects_dot_dirs_and_symlink_escapes(client, monkeypatch, t
     monkeypatch.setattr(server, "WORKSPACE_ROOT", str(ws))
     assert (await client.get("/files", params={"path": ".git"})).status_code == 403
     assert (await client.get("/files", params={"path": "out"})).status_code == 400
+
+
+@pytest.mark.api
+async def test_workspace_layout_round_trip(client, tmp_path, monkeypatch):
+    import server
+    monkeypatch.setattr(server, "_LOGS_DIR", str(tmp_path))
+    assert (await client.get("/workspace/layout")).json() == {"layout": None}
+    layout = {"v": 2, "layout": {"terminals": {"a": {"id": "a"}}}}
+    assert (await client.post("/workspace/layout", json=layout)).status_code == 200
+    assert (await client.get("/workspace/layout")).json() == {"layout": layout}
+    assert (await client.post("/workspace/layout", json=[1])).status_code == 400

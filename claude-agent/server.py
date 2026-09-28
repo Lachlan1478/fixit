@@ -221,6 +221,32 @@ async def get_config():
     return {"session_cwd": cs.SESSION_CWD, "workspace": WORKSPACE_ROOT}
 
 
+def _layout_path() -> str:
+    return os.path.join(_LOGS_DIR, "workspace_layout.json")
+
+
+@app.get("/workspace/layout", dependencies=_PROTECTED)
+async def get_layout():
+    """The dashboard workbench's layout, shared by every device; null until one saves."""
+    try:
+        with open(_layout_path()) as f:
+            return {"layout": json.load(f)}
+    except (FileNotFoundError, json.JSONDecodeError):
+        return {"layout": None}
+
+
+@app.post("/workspace/layout", dependencies=_PROTECTED)
+async def put_layout(request: Request):
+    layout = await request.json()
+    if not isinstance(layout, dict):
+        raise HTTPException(status_code=400, detail="Layout must be an object")
+    tmp = _layout_path() + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(layout, f)
+    os.replace(tmp, _layout_path())
+    return {"ok": True}
+
+
 @app.get("/task/live/{agent_id}", dependencies=_PROTECTED)
 async def task_live(agent_id: str, since: int = 0):
     """Re-attach to a run that is still going (or just finished): replay events from `since`, then follow."""
