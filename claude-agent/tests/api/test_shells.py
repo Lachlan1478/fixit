@@ -7,8 +7,9 @@ import shells
 
 
 @pytest.fixture(autouse=True)
-def sh(monkeypatch):
+def sh(monkeypatch, tmp_path):
     monkeypatch.setenv("SHELL", "/bin/sh")
+    monkeypatch.setattr(shells, "LOG_DIR", str(tmp_path / "shell-logs"))
     yield
     for shell_id in list(shells._shells):
         shells.close(shell_id)
@@ -49,6 +50,7 @@ async def test_unknown_shell_and_outside_cwd_are_refused(client):
     assert (await client.post("/shell/nope/resize", json={"cols": 80, "rows": 24})).status_code == 404
     assert (await client.get("/shell/t3/stream?cwd=../..")).status_code == 403
     assert shells.get("t3") is None
+    assert (await client.get("/shell/..%5Cx/stream")).status_code == 422
 
 
 @pytest.mark.api

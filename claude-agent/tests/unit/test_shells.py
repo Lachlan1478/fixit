@@ -7,8 +7,9 @@ import shells
 
 
 @pytest.fixture(autouse=True)
-def sh(monkeypatch):
+def sh(monkeypatch, tmp_path):
     monkeypatch.setenv("SHELL", "/bin/sh")
+    monkeypatch.setattr(shells, "LOG_DIR", str(tmp_path / "shell-logs"))
     yield
     for shell_id in list(shells._shells):
         shells.close(shell_id)
@@ -65,3 +66,18 @@ async def test_close_hangs_up(tmp_path):
     shells.close("a")
     assert shells.get("a") is None
     await until(shell, lambda d: shell.exited)
+
+
+@pytest.mark.unit
+async def test_output_is_logged_and_a_later_shell_starts_from_it(tmp_path):
+    shell = shells.open("a", str(tmp_path), 80, 24)
+    await shell.write(b"echo kept-$((3+4)); exit\n")
+    await until(shell, lambda d: shell.exited)
+    with open(tmp_path / "shell-logs" / "a.log", "rb") as f:
+        logged = f.read()
+    assert b"kept-7" in logged and f"in {tmp_path}]".encode() in logged
+    del shells._shells["a"]  # as after a server restart
+    again = shells.open("a", str(tmp_path), 80, 24)
+    data, end = again.since(None)
+    assert b"kept-7" in data and data.count(b"[shell started ") == 2
+    assert again.since(end) == (b"", end)

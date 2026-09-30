@@ -1,24 +1,32 @@
 """Login shells on pseudo-terminals that outlive the client connections watching them."""
 import asyncio
 import fcntl
+import io
 import os
 import pty
 import signal
 import struct
 import termios
 import threading
+import time
 
 SCROLLBACK = 256 * 1024
+LOG_DIR = os.path.join(os.environ.get("AGENT_LOGS_DIR") or os.path.join(os.path.dirname(__file__), "logs"), "shells")
 
 _shells: dict[str, "Shell"] = {}
 
 
 class Shell:
-    def __init__(self, cwd: str, cols: int, rows: int):
-        self.buf = bytearray()
+    def __init__(self, shell_id: str, cwd: str, cols: int, rows: int):
+        os.makedirs(LOG_DIR, exist_ok=True)
+        # Everything the shell prints, raw; its tail seeds the scrollback so output outlives a server restart.
+        self.log = io.open(os.path.join(LOG_DIR, f"{shell_id}.log"), "a+b", buffering=0)
+        self.log.seek(max(self.log.seek(0, os.SEEK_END) - SCROLLBACK, 0))
+        self.buf = bytearray(self.log.read())
         self.start = 0  # stream offset of buf[0]
         self.exited = False
         self.changed = asyncio.Event()
+        self._record(f"\r\n\x1b[2m[shell started {time.strftime('%Y-%m-%d %H:%M:%S')} in {cwd}]\x1b[0m\r\n".encode())
         self.pid, self.fd = pty.fork()
         if self.pid == 0:
             try:
@@ -42,17 +50,22 @@ class Shell:
         except OSError:
             data = b""
         if data:
-            self.buf += data
-            drop = len(self.buf) - SCROLLBACK
-            if drop > 0:
-                del self.buf[:drop]
-                self.start += drop
+            self._record(data)
         else:
             self.exited = True
             self._loop.remove_reader(self.fd)
             os.close(self.fd)
+            self.log.close()
         self.changed.set()
         self.changed = asyncio.Event()
+
+    def _record(self, data: bytes) -> None:
+        self.log.write(data)
+        self.buf += data
+        drop = len(self.buf) - SCROLLBACK
+        if drop > 0:
+            del self.buf[:drop]
+            self.start += drop
 
     def since(self, pos: int | None) -> tuple[bytes, int]:
         """Output after stream offset `pos` (the whole scrollback for None or a trimmed offset), and the offset it ends at."""
@@ -81,7 +94,7 @@ def open(shell_id: str, cwd: str, cols: int, rows: int) -> Shell:
     """The running shell with this id, or a new one in `cwd` if there is none or it exited."""
     shell = _shells.get(shell_id)
     if shell is None or shell.exited:
-        shell = _shells[shell_id] = Shell(cwd, cols, rows)
+        shell = _shells[shell_id] = Shell(shell_id, cwd, cols, rows)
     return shell
 
 

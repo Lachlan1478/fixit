@@ -7,11 +7,12 @@ import re
 import secrets
 import time
 from contextlib import asynccontextmanager
+from typing import Annotated
 
 from dotenv import load_dotenv
 load_dotenv()
 
-from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi import Depends, FastAPI, HTTPException, Path, Request, Response
 from fastapi.responses import FileResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -608,6 +609,10 @@ class ShellSize(BaseModel):
     rows: int = Field(ge=2, le=1000)
 
 
+# The id names the shell's log file.
+ShellId = Annotated[str, Path(pattern=r"^[\w-]{1,64}$")]
+
+
 def _running_shell(shell_id: str) -> shells.Shell:
     shell = shells.get(shell_id)
     if shell is None:
@@ -616,7 +621,7 @@ def _running_shell(shell_id: str) -> shells.Shell:
 
 
 @app.get("/shell/{shell_id}/stream", dependencies=_PROTECTED)
-async def shell_stream(shell_id: str, cwd: str = "", cols: int = 80, rows: int = 24):
+async def shell_stream(shell_id: ShellId, cwd: str = "", cols: int = 80, rows: int = 24):
     """Attach to a shell, starting it if needed: base64 output as SSE, scrollback first, an `exit` event last."""
     abs_cwd = _resolve_workspace_path(cwd, outside_status=403) if cwd else cs.SESSION_CWD
     if not os.path.isdir(abs_cwd):
@@ -643,18 +648,18 @@ async def shell_stream(shell_id: str, cwd: str = "", cols: int = 80, rows: int =
 
 
 @app.post("/shell/{shell_id}/input", dependencies=_PROTECTED)
-async def shell_input(shell_id: str, body: ShellInput):
+async def shell_input(shell_id: ShellId, body: ShellInput):
     await _running_shell(shell_id).write(body.data.encode())
     return {"ok": True}
 
 
 @app.post("/shell/{shell_id}/resize", dependencies=_PROTECTED)
-async def shell_resize(shell_id: str, size: ShellSize):
+async def shell_resize(shell_id: ShellId, size: ShellSize):
     _running_shell(shell_id).resize(size.cols, size.rows)
     return {"ok": True}
 
 
 @app.delete("/shell/{shell_id}", dependencies=_PROTECTED)
-async def shell_close(shell_id: str):
+async def shell_close(shell_id: ShellId):
     shells.close(shell_id)
     return {"ok": True}
