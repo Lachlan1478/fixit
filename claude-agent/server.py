@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import json
 import logging
 import os
@@ -18,6 +19,7 @@ from pydantic import BaseModel, Field
 import analytics
 import claude_session as cs
 import rate_limit as rl
+import shells
 
 # Browsable/containment root for the file Explorer and file endpoints.
 # Defaults to the repo root (parent of claude-agent); override with AGENT_WORKSPACE
@@ -595,3 +597,64 @@ async def get_file(path: str):
         return {"content": None, "exists": False}
     content = await _read_file(abs_path)
     return {"content": content, "exists": True}
+
+
+class ShellInput(BaseModel):
+    data: str
+
+
+class ShellSize(BaseModel):
+    cols: int = Field(ge=2, le=1000)
+    rows: int = Field(ge=2, le=1000)
+
+
+def _running_shell(shell_id: str) -> shells.Shell:
+    shell = shells.get(shell_id)
+    if shell is None:
+        raise HTTPException(status_code=404, detail="No such shell")
+    return shell
+
+
+@app.get("/shell/{shell_id}/stream", dependencies=_PROTECTED)
+async def shell_stream(shell_id: str, cwd: str = "", cols: int = 80, rows: int = 24):
+    """Attach to a shell, starting it if needed: base64 output as SSE, scrollback first, an `exit` event last."""
+    abs_cwd = _resolve_workspace_path(cwd, outside_status=403) if cwd else cs.SESSION_CWD
+    if not os.path.isdir(abs_cwd):
+        raise HTTPException(status_code=404, detail="cwd is not a directory")
+    size = ShellSize(cols=cols, rows=rows)
+    shell = shells.open(shell_id, abs_cwd, size.cols, size.rows)
+
+    async def follow():
+        pos = None
+        while True:
+            changed = shell.changed
+            data, pos = shell.since(pos)
+            if data:
+                yield f"data: {base64.b64encode(data).decode()}\n\n"
+            if shell.exited:
+                yield "event: exit\ndata: {}\n\n"
+                return
+            try:
+                await asyncio.wait_for(changed.wait(), timeout=KEEPALIVE_SECONDS)
+            except asyncio.TimeoutError:
+                yield ": keepalive\n\n"
+
+    return StreamingResponse(follow(), media_type="text/event-stream")
+
+
+@app.post("/shell/{shell_id}/input", dependencies=_PROTECTED)
+async def shell_input(shell_id: str, body: ShellInput):
+    await _running_shell(shell_id).write(body.data.encode())
+    return {"ok": True}
+
+
+@app.post("/shell/{shell_id}/resize", dependencies=_PROTECTED)
+async def shell_resize(shell_id: str, size: ShellSize):
+    _running_shell(shell_id).resize(size.cols, size.rows)
+    return {"ok": True}
+
+
+@app.delete("/shell/{shell_id}", dependencies=_PROTECTED)
+async def shell_close(shell_id: str):
+    shells.close(shell_id)
+    return {"ok": True}
