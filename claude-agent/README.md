@@ -72,6 +72,7 @@ HttpOnly cookie so images and previews load too.
 | `/task` | POST `{prompt, agent_id}` | Run a prompt. Returns SSE stream of events. |
 | `/task/stop/{agent_id}` | POST | Kill the agent's running Claude process → `{stopped}`. |
 | `/config` | GET | `{session_cwd, workspace}` absolute paths. |
+| `/history/{agent_id}` | GET | The agent's turns, stats and the prompt of a run in flight. `?events=1` adds to each prompt the events its run streamed (kept in `logs/transcripts/`), newest runs first up to 3 MB. |
 | `/reset_memory` | POST `{agent_id}` | Clear conversation history for an agent. |
 | `/repo` | GET | Git status + diff for the workspace. |
 | `/file` | GET `?path=` | Read a file from the workspace. |

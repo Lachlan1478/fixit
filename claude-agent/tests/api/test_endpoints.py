@@ -81,6 +81,17 @@ async def test_history_with_turns(client):
     assert response.json()["history"] == turns
 
 
+@pytest.mark.api
+async def test_history_includes_run_events_only_when_asked(client):
+    ts = "2024-01-01T00:00:00+00:00"
+    events = [{"type": "tool", "name": "Bash", "summary": "Running: ls"}, {"type": "done", "result": "hi"}]
+    cs._save_transcript(ts, events)
+    cs._conversation_history["hist-events"] = [{"role": "user", "content": "hello", "ts": ts}]
+
+    assert "events" not in (await client.get("/history/hist-events")).json()["history"][0]
+    assert (await client.get("/history/hist-events?events=1")).json()["history"][0]["events"] == events
+
+
 # ── /tree ─────────────────────────────────────────────────────────────────────
 
 @pytest.mark.api

@@ -294,8 +294,12 @@ async def delete_queued(entry_id: str):
 
 
 @app.get("/history/{agent_id}", dependencies=_PROTECTED)
-async def get_history(agent_id: str):
-    return {"history": cs.get_history(agent_id), "stats": await asyncio.to_thread(cs.session_stats, agent_id)}
+async def get_history(agent_id: str, events: bool = False):
+    return {
+        # events: each prompt also carries what its run streamed, so a client can redraw the run as it looked live.
+        "history": await asyncio.to_thread(cs.history_with_events, agent_id) if events else cs.get_history(agent_id),
+        "stats": await asyncio.to_thread(cs.session_stats, agent_id),
+    }
 
 
 @app.get("/sessions", dependencies=_PROTECTED)

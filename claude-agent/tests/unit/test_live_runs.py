@@ -246,3 +246,64 @@ def test_silent_tool_call_is_not_an_idle_timeout(monkeypatch):
     events = asyncio.run(run())
     assert not any(e["type"] == "error" for e in events)
     assert events[-1] == {"type": "done", "result": "built"}
+
+
+def test_history_carries_the_events_a_run_streamed(monkeypatch):
+    async def fake_exec(*argv, **kwargs):
+        return _BlockingProc()
+
+    monkeypatch.setattr(cs.asyncio, "create_subprocess_exec", fake_exec)
+    monkeypatch.setattr(cs.analytics, "record_session", lambda *a, **k: None)
+
+    async def run():
+        gen = cs.stream_task("long job", "events-test", "haiku", "auto", "/tmp")
+        task = asyncio.ensure_future(gen.__anext__())
+        await asyncio.sleep(0.05)
+        cs.stop_run("events-test")
+        return [await task] + [e async for e in gen]
+
+    events = asyncio.run(run())
+    assert "events" not in cs.get_history("events-test")[0]
+    turns = cs.history_with_events("events-test")
+    assert turns[0]["content"] == "long job" and turns[0]["events"] == events
+    assert all("events" not in t for t in turns[1:])
+    # The files outlive the process, so a restarted server still finds them.
+    cs._conversation_history["other-agent"] = [{"role": "user", "content": "long job", "ts": turns[0]["ts"]}]
+    assert cs.history_with_events("other-agent")[0]["events"] == events
+
+
+def test_history_events_stop_at_the_byte_budget(monkeypatch):
+    cs._save_transcript("2026-01-01T00:00:00+00:00", [{"type": "text", "content": "old " * 50}])
+    cs._save_transcript("2026-01-02T00:00:00+00:00", [{"type": "text", "content": "mid " * 50}])
+    cs._save_transcript("2026-01-03T00:00:00+00:00", [{"type": "text", "content": "new " * 50}])
+    cs._conversation_history["budget-test"] = [
+        {"role": "user", "content": "one", "ts": "2026-01-01T00:00:00+00:00"},
+        {"role": "user", "content": "two", "ts": "2026-01-02T00:00:00+00:00"},
+        {"role": "user", "content": "never saved", "ts": "2026-01-02T12:00:00+00:00"},
+        {"role": "user", "content": "three", "ts": "2026-01-03T00:00:00+00:00"},
+    ]
+    monkeypatch.setattr(cs, "HISTORY_EVENTS_BYTES", 500)
+    assert ["events" in t for t in cs.history_with_events("budget-test")] == [False, True, False, True]
+    # The newest run always comes whole, however large.
+    monkeypatch.setattr(cs, "HISTORY_EVENTS_BYTES", 10)
+    assert ["events" in t for t in cs.history_with_events("budget-test")] == [False, False, False, True]
+
+
+def test_plan_runs_save_no_transcript(monkeypatch):
+    import os
+
+    async def fake_exec(*argv, **kwargs):
+        return _BlockingProc()
+
+    monkeypatch.setattr(cs.asyncio, "create_subprocess_exec", fake_exec)
+    monkeypatch.setattr(cs.analytics, "record_session", lambda *a, **k: None)
+
+    async def run():
+        gen = cs.stream_task("think", "plan-test", "haiku", "plan", "/tmp")
+        task = asyncio.ensure_future(gen.__anext__())
+        await asyncio.sleep(0.05)
+        cs.stop_run("plan-test")
+        return [await task] + [e async for e in gen]
+
+    asyncio.run(run())
+    assert not os.path.exists(os.path.join(cs.LOGS_DIR, "transcripts"))

@@ -17,6 +17,7 @@ import asyncio
 import json
 import logging
 import os
+import re
 import sys
 import time
 import urllib.parse
@@ -263,6 +264,46 @@ _DEFAULT_MODE = "auto"
 
 def get_history(agent_id: str) -> list[dict]:
     return _conversation_history.get(agent_id, [])
+
+
+# agent_id → start time of its running task; names the file the run's events are saved to
+_run_started: dict[str, str] = {}
+HISTORY_EVENTS_BYTES = 3_000_000
+
+
+def _transcript_path(ts: str) -> str:
+    return os.path.join(LOGS_DIR, "transcripts", re.sub(r"[^A-Za-z0-9-]", "_", ts) + ".json")
+
+
+def _save_transcript(ts: str, events: list[dict]) -> None:
+    """Keep the events a run streamed, under the timestamp its history turn carries."""
+    path = _transcript_path(ts)
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(events, fh)
+    except OSError as e:
+        logger.error("Failed to save transcript %s: %s", path, e)
+
+
+def history_with_events(agent_id: str) -> list[dict]:
+    """History whose prompts also carry the events their run streamed, newest first until HISTORY_EVENTS_BYTES is spent."""
+    turns = [dict(t) for t in get_history(agent_id)]
+    spent = 0
+    for t in reversed(turns):
+        if t.get("role") != "user" or not t.get("ts"):
+            continue
+        try:
+            with open(_transcript_path(t["ts"]), encoding="utf-8") as fh:
+                raw = fh.read()
+            events = json.loads(raw)
+        except (OSError, ValueError):
+            continue
+        if spent and spent + len(raw) > HISTORY_EVENTS_BYTES:
+            break
+        spent += len(raw)
+        t["events"] = events
+    return turns
 
 
 def context_usage(usage: dict) -> dict:
@@ -626,6 +667,8 @@ async def stream_task(prompt: str, agent_id: str = "default", model: str = "sonn
                 queue.put_nowait(err)
             finally:
                 live.finish()
+                if started := _run_started.pop(agent_id, None):
+                    _save_transcript(started, live.events)
                 queue.put_nowait(None)
 
     task = asyncio.create_task(pump())
@@ -658,6 +701,8 @@ async def _stream_task_impl(prompt: str, agent_id: str, model: str, mode: str, c
     resumed_from = session_id
     task_start_ms = _now_ms()
     task_start_ts = _now_iso()
+    if not plan_mode:
+        _run_started[agent_id] = task_start_ts
 
     model_id = _MODELS.get(model, _MODELS["sonnet"])
     cmd = [
