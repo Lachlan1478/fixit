@@ -280,6 +280,72 @@ async def test_drain_runs_in_order_emails_and_requeues_on_limit(monkeypatch):
     assert state.queue == [] and [r[0] for r in runs] == ["one", "two", "two"]
 
 
+async def test_failed_entry_stays_queued_holds_the_queue_and_quiet_emails_only_on_failure(monkeypatch):
+    import claude_session as cs
+    import notifications
+
+    state = rl.get_state()
+    state.enqueue("flaky", "a", "sonnet", "/w/asx", quiet=True)
+    state.enqueue("next", "b", "sonnet", "/w/asx", quiet=True)
+    runs, mails, ok = [], [], False
+
+    async def fake_stream(prompt, agent_id, model, mode, cwd=None, source="phone", origin=None):
+        runs.append(prompt)
+        yield {"type": "done", "result": "fine"} if ok or prompt == "next" else {"type": "error", "message": "idle"}
+
+    async def fake_notify(message, subject=""):
+        mails.append(subject)
+        return True
+
+    monkeypatch.setattr(cs, "stream_task", fake_stream)
+    monkeypatch.setattr(notifications, "send_notification", fake_notify)
+
+    assert await rl.drain_queue() > datetime.now(timezone.utc) + timedelta(minutes=29)
+    assert await rl.drain_queue() is not None
+    assert runs == ["flaky", "flaky"] and len(state.queue) == 2 and state.queue[0]["failures"] == 2
+    assert mails == ["Claude failed · asx"]
+
+    ok = True
+    assert await rl.drain_queue() is None
+    assert runs == ["flaky", "flaky", "flaky", "next"] and state.queue == [] and mails == ["Claude failed · asx"]
+
+
+async def test_entry_is_dropped_after_max_attempts(monkeypatch):
+    import claude_session as cs
+    import notifications
+
+    state = rl.get_state()
+    state.enqueue("broken", "a", "sonnet", "/w/asx")
+    mails = []
+
+    async def fake_stream(prompt, agent_id, model, mode, cwd=None, source="phone", origin=None):
+        yield {"type": "error", "message": "boom"}
+
+    async def fake_notify(message, subject=""):
+        mails.append(subject)
+        return True
+
+    monkeypatch.setattr(cs, "stream_task", fake_stream)
+    monkeypatch.setattr(notifications, "send_notification", fake_notify)
+
+    for _ in range(rl.MAX_ATTEMPTS):
+        await rl.drain_queue()
+    assert state.queue == []
+    assert mails == ["Claude resumed · asx", "Claude failed · asx", "Claude resumed · asx", "Claude resumed · asx", "Claude gave up · asx"]
+
+
+async def test_drain_waits_while_the_machine_is_in_dark_wake(monkeypatch):
+    state = rl.get_state()
+    state.enqueue("later", "a", "sonnet", "/w/asx")
+
+    async def asleep():
+        return False
+
+    monkeypatch.setattr(rl, "_awake", asleep)
+    assert await rl.drain_queue() > datetime.now(timezone.utc)
+    assert len(state.queue) == 1 and "failures" not in state.queue[0]
+
+
 async def test_handle_limit_hit_queues_front_and_notifies(monkeypatch):
     import notifications
 

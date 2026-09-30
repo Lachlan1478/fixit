@@ -129,6 +129,7 @@ class TaskRequest(BaseModel):
     source: str = "phone"    # phone | dashboard — recorded with every prompt/response
     defer: bool = False      # queue instead of running now
     max_usage: int | None = Field(default=None, ge=1, le=100)  # only run while 5h and 7d usage are both under this %
+    quiet: bool = False      # queued prompt emails only when it fails
 
 
 class ResetMemoryRequest(BaseModel):
@@ -153,7 +154,7 @@ async def run_task(request: TaskRequest):
 
     state = rl.get_state()
     if state.is_limited or request.defer:
-        entry = state.enqueue(request.prompt, agent_id, request.model, cwd, max_usage=request.max_usage, source=task_kwargs["source"], mode=mode)
+        entry = state.enqueue(request.prompt, agent_id, request.model, cwd, max_usage=request.max_usage, source=task_kwargs["source"], mode=mode, quiet=request.quiet)
         logger.info("Queued | agent=%s position=%d cap=%s prompt=%r", agent_id, len(state.queue), request.max_usage, request.prompt[:60])
         if not state.is_limited:
             rl.kick()

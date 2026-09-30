@@ -4,7 +4,8 @@ rate_limit.py — Claude usage-limit detection, state, and the prompt queue.
 When the CLI returns a usage-limit error the server records the reset time,
 queues the interrupted prompt, and arms a watcher that sleeps until the reset,
 then runs every queued prompt server-side (emailing on each dispatch and
-completion). Prompts can also be deferred with a ``max_usage`` cap: they only
+completion; a ``quiet`` prompt emails only when it fails). A prompt that errors
+stays queued and holds the queue for RETRY_AFTER, up to MAX_ATTEMPTS. Prompts can also be deferred with a ``max_usage`` cap: they only
 run while the CLI's reported 5-hour and 7-day utilisation are both under that
 percentage, otherwise they wait for the offending window to roll over. Queue + reset time persist to
 QUEUE_FILE so they survive a restart.
@@ -20,6 +21,9 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 logger = logging.getLogger(__name__)
+
+RETRY_AFTER = timedelta(minutes=30)
+MAX_ATTEMPTS = 3
 
 QUEUE_FILE = os.path.join(os.environ.get("AGENT_LOGS_DIR") or os.path.join(os.path.dirname(__file__), "logs"), "queue.json")
 
@@ -110,11 +114,11 @@ class RateLimitState:
     async def wait_until_clear(self) -> None:
         await self._cleared.wait()
 
-    def enqueue(self, prompt: str, agent_id: str, model: str, cwd: str, front: bool = False, max_usage: Optional[int] = None, source: str = "phone", mode: str = "auto") -> dict:
-        """Queue a prompt; `front` for an interrupted run, `max_usage` to hold it until 5h and 7d usage are under that %."""
+    def enqueue(self, prompt: str, agent_id: str, model: str, cwd: str, front: bool = False, max_usage: Optional[int] = None, source: str = "phone", mode: str = "auto", quiet: bool = False) -> dict:
+        """Queue a prompt; `front` for an interrupted run, `max_usage` to hold it until 5h and 7d usage are under that %, `quiet` to email only on failure."""
         entry = {
             "id": secrets.token_hex(4), "prompt": prompt, "agent_id": agent_id,
-            "model": model, "mode": mode, "cwd": cwd, "max_usage": max_usage, "source": source,
+            "model": model, "mode": mode, "cwd": cwd, "max_usage": max_usage, "source": source, "quiet": quiet,
             "queued_at": datetime.now(timezone.utc).isoformat(),
         }
         self.queue.insert(0 if front else len(self.queue), entry)
@@ -294,11 +298,25 @@ async def drain_queue() -> Optional[datetime]:
                 skipped.add(entry["id"])
                 wake_at = min(wake_at, blocked) if wake_at else blocked
                 continue
-            await _run_entry(entry)
+            if not await _awake():
+                return datetime.now(timezone.utc) + timedelta(minutes=5)
+            if not await _run_entry(entry):
+                return datetime.now(timezone.utc) + RETRY_AFTER
         return _state.reset_at if _state.is_limited else wake_at
 
 
-async def _run_entry(entry: dict) -> None:
+async def _awake() -> bool:
+    """False in a macOS dark wake (lid closed, maintenance wake), where a run would stall as the machine sleeps again."""
+    try:
+        proc = await asyncio.create_subprocess_exec("pmset", "-g", "systemstate", stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
+        out, _ = await proc.communicate()
+    except OSError:
+        return True
+    return b"Graphics" in out or b"Capabilities" not in out
+
+
+async def _run_entry(entry: dict) -> bool:
+    """Run one queued prompt; False if it errored and stays queued for a retry."""
     import claude_session as cs
     from notifications import send_notification
 
@@ -308,20 +326,31 @@ async def _run_entry(entry: dict) -> None:
     why = f"Usage ({used}) is under your {cap}% cap" if cap is not None else "Usage limit reset"
     mode = entry.get("mode", "auto")
     header = f"Project: {project}\nAgent: {entry['agent_id']}\nModel: {entry['model']}\nMode: {mode}\n\nPrompt:\n{entry['prompt']}"
-    await send_notification(f"{why} — Claude is now running your queued prompt.\n\n{header}", subject=f"Claude resumed · {project}")
-    result = ""
+    quiet = entry.get("quiet")
+    if not quiet:
+        await send_notification(f"{why} — Claude is now running your queued prompt.\n\n{header}", subject=f"Claude resumed · {project}")
+    result, failed = "", False
     _state.running = entry["id"]
     try:
         async for event in cs.stream_task(entry["prompt"], entry["agent_id"], entry["model"], mode, cwd=entry["cwd"], source="queue", origin=entry.get("source", "phone")):
             if event.get("type") == "rate_limited":
                 _state.set_limited(datetime.fromisoformat(event["reset_at"]))
                 logger.info("Queued prompt %s hit the limit; retrying at %s", entry["id"], _state.reset_at)
-                return
+                return True
             if event.get("type") == "done":
-                result = event.get("result") or ""
+                result, failed = event.get("result") or "", False
             elif event.get("type") == "error":
-                result = f"Error: {event.get('message')}"
+                result, failed = f"Error: {event.get('message')}", True
     finally:
         _state.running = None
+    if failed:
+        entry["failures"] = entry.get("failures", 0) + 1
+        if entry["failures"] < MAX_ATTEMPTS:
+            _state.save()
+            if entry["failures"] == 1:
+                await send_notification(f"{header}\n\nResult:\n{result}\n\nStill queued: retried every {RETRY_AFTER.seconds // 60} minutes, {MAX_ATTEMPTS} attempts in all.", subject=f"Claude failed · {project}")
+            return False
     _state.remove(entry["id"])
-    await send_notification(f"{header}\n\nResult:\n{result}", subject=f"Claude finished · {project}")
+    if failed or not quiet:
+        await send_notification(f"{header}\n\nResult:\n{result}", subject=f"Claude {'gave up' if failed else 'finished'} · {project}")
+    return True
