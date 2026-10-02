@@ -435,6 +435,27 @@ def test_blocked_until_holds_on_seven_day_window_too(monkeypatch):
     assert rl.blocked_until({"max_usage": 50}) == datetime.fromtimestamp(week, tz=timezone.utc)  # later of the two resets
 
 
+def test_each_window_has_its_own_cap(monkeypatch):
+    import claude_session as cs
+
+    week = int(datetime.now(timezone.utc).timestamp()) + 5 * 86400
+    monkeypatch.setattr(cs, "_last_limits", {**_window(40), "seven_day": {"used_percentage": 75, "resets_at": week}})
+    assert rl.blocked_until({"max_five_hour": 50, "max_seven_day": 80}) is None
+    assert rl.blocked_until({"max_five_hour": 50, "max_seven_day": 70}) == datetime.fromtimestamp(week, tz=timezone.utc)
+    # None on a window is no cap there; an old entry's single cap applies to both.
+    assert rl.blocked_until({"max_usage": 50, "max_seven_day": None}) is None
+    assert rl.caps({"max_usage": 60}) == {"five_hour": 60, "seven_day": 60}
+
+
+def test_set_caps_changes_a_queued_entry(tmp_path, monkeypatch):
+    monkeypatch.setattr(rl, "QUEUE_FILE", str(tmp_path / "queue.json"))
+    state = rl.RateLimitState()
+    entry = state.enqueue("capped", "default", "opus", "/tmp/proj", max_usage=50)
+    assert state.set_caps(entry["id"], 90, None)["max_five_hour"] == 90
+    assert rl.caps(state.queue[0]) == {"five_hour": 90, "seven_day": None}
+    assert state.set_caps("nope", 1, 1) is None
+
+
 async def test_drain_skips_capped_entries_and_runs_the_rest(monkeypatch):
     import claude_session as cs
 

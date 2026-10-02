@@ -296,12 +296,29 @@ async def delete_queued(entry_id: str):
     return {"ok": True}
 
 
+class QueueCaps(BaseModel):
+    max_five_hour: int | None = Field(default=None, ge=1, le=100)  # None: no cap on that window
+    max_seven_day: int | None = Field(default=None, ge=1, le=100)
+
+
+@app.patch("/queue/{entry_id}", dependencies=_PROTECTED)
+async def update_queued(entry_id: str, caps: QueueCaps):
+    entry = rl.get_state().set_caps(entry_id, caps.max_five_hour, caps.max_seven_day)
+    if entry is None:
+        raise HTTPException(status_code=404, detail="Not queued")
+    rl.kick()  # A raised cap may let it run now.
+    return {**entry, "blocked_until": (b := rl.blocked_until(entry)) and b.isoformat()}
+
+
 @app.get("/history/{agent_id}", dependencies=_PROTECTED)
 async def get_history(agent_id: str, events: bool = False):
+    live = cs.get_live_run(agent_id)
     return {
         # events: each prompt also carries what its run streamed, so a client can redraw the run as it looked live.
         "history": await asyncio.to_thread(cs.history_with_events, agent_id) if events else cs.get_history(agent_id),
         "stats": await asyncio.to_thread(cs.session_stats, agent_id),
+        # Prompt of the run still in flight, so a page loaded mid-run can attach to it.
+        "running": live.prompt if live and not live.done else None,
     }
 
 

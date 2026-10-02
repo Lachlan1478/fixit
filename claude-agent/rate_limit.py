@@ -5,9 +5,10 @@ When the CLI returns a usage-limit error the server records the reset time,
 queues the interrupted prompt, and arms a watcher that sleeps until the reset,
 then runs every queued prompt server-side (emailing on each dispatch and
 completion; a ``quiet`` prompt emails only when it fails). A prompt that errors
-stays queued and holds the queue for RETRY_AFTER, up to MAX_ATTEMPTS. Prompts can also be deferred with a ``max_usage`` cap: they only
-run while the CLI's reported 5-hour and 7-day utilisation are both under that
-percentage, otherwise they wait for the offending window to roll over. Queue + reset time persist to
+stays queued and holds the queue for RETRY_AFTER, up to MAX_ATTEMPTS. Prompts can also be deferred with usage caps: they only
+run while the CLI's reported 5-hour utilisation is under ``max_five_hour`` and the 7-day under
+``max_seven_day`` (each defaults to ``max_usage``, the single cap a prompt is queued with),
+otherwise they wait for the offending window to roll over. Queue + reset time persist to
 QUEUE_FILE so they survive a restart.
 """
 
@@ -125,6 +126,14 @@ class RateLimitState:
         self.save()
         return entry
 
+    def set_caps(self, entry_id: str, five_hour: Optional[int], seven_day: Optional[int]) -> Optional[dict]:
+        """Change a queued entry's per-window caps (None: no cap on that window)."""
+        entry = next((e for e in self.queue if e["id"] == entry_id), None)
+        if entry is not None:
+            entry.update(max_five_hour=five_hour, max_seven_day=seven_day)
+            self.save()
+        return entry
+
     def remove(self, entry_id: str) -> bool:
         before = len(self.queue)
         self.queue = [e for e in self.queue if e["id"] != entry_id]
@@ -190,14 +199,23 @@ def current_usage() -> Optional[dict]:
     return current_limits().get("five_hour")
 
 
+CAP_KEYS = {"five_hour": "max_five_hour", "seven_day": "max_seven_day"}
+
+
+def caps(entry: dict) -> dict:
+    """Each window's cap for an entry: its own if set (None meaning no cap), else max_usage."""
+    return {w: entry[k] if k in entry else entry.get("max_usage") for w, k in CAP_KEYS.items()}
+
+
 def blocked_until(entry: dict) -> Optional[datetime]:
     """When a usage-capped entry may next be tried, or None if it can run now."""
-    cap = entry.get("max_usage")
-    if cap is None:
-        return None
+    limit = caps(entry)
     now = datetime.now(timezone.utc)
     blocked = None
-    for window in current_limits().values():
+    for name, window in current_limits().items():
+        cap = limit.get(name)
+        if cap is None:
+            continue
         resets = window.get("resets_at")
         reset_dt = datetime.fromtimestamp(int(resets), tz=timezone.utc) if resets else None
         if (reset_dt and reset_dt <= now) or window.get("used_percentage", 0) < cap:  # rolled over since the CLI last reported, or under cap
@@ -321,9 +339,10 @@ async def _run_entry(entry: dict) -> bool:
     from notifications import send_notification
 
     project = _project(entry)
-    cap = entry.get("max_usage")
+    limit = {k: c for k, c in caps(entry).items() if c is not None}
     used = " / ".join(f"{k.replace('_', ' ')} {w.get('used_percentage')}%" for k, w in current_limits().items())
-    why = f"Usage ({used}) is under your {cap}% cap" if cap is not None else "Usage limit reset"
+    capped = ", ".join(f"{k.replace('_', ' ')} {c}%" for k, c in limit.items())
+    why = f"Usage ({used}) is under your caps ({capped})" if limit else "Usage limit reset"
     mode = entry.get("mode", "auto")
     header = f"Project: {project}\nAgent: {entry['agent_id']}\nModel: {entry['model']}\nMode: {mode}\n\nPrompt:\n{entry['prompt']}"
     quiet = entry.get("quiet")

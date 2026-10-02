@@ -524,3 +524,16 @@ async def test_workspace_layout_round_trip(client, tmp_path, monkeypatch):
     assert (await client.post("/workspace/layout", json=layout)).status_code == 200
     assert (await client.get("/workspace/layout")).json() == {"layout": layout}
     assert (await client.post("/workspace/layout", json=[1])).status_code == 400
+
+
+@pytest.mark.api
+async def test_queue_caps_change_per_window(client, monkeypatch, tmp_path):
+    monkeypatch.setattr(rl, "QUEUE_FILE", str(tmp_path / "queue.json"))
+    monkeypatch.setattr(rl, "kick", lambda: None)
+    entry = rl.get_state().enqueue("later", "default", "opus", "/tmp/proj", max_usage=50)
+    caps = {"max_five_hour": 80, "max_seven_day": None}
+    changed = (await client.patch(f"/queue/{entry['id']}", json=caps)).json()
+    assert changed["max_five_hour"] == 80 and changed["max_seven_day"] is None
+    assert (await client.patch("/queue/nope", json=caps)).status_code == 404
+    assert (await client.patch(f"/queue/{entry['id']}", json={"max_five_hour": 0})).status_code == 422
+    rl.get_state().remove(entry["id"])
