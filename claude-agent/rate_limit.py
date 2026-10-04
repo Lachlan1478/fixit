@@ -127,7 +127,7 @@ class RateLimitState:
         return entry
 
     def set_caps(self, entry_id: str, five_hour: Optional[int], seven_day: Optional[int]) -> Optional[dict]:
-        """Change a queued entry's per-window caps (None: no cap on that window)."""
+        """Change a queued entry's per-window caps (None: the cap it was queued with)."""
         entry = next((e for e in self.queue if e["id"] == entry_id), None)
         if entry is not None:
             entry.update(max_five_hour=five_hour, max_seven_day=seven_day)
@@ -203,8 +203,14 @@ CAP_KEYS = {"five_hour": "max_five_hour", "seven_day": "max_seven_day"}
 
 
 def caps(entry: dict) -> dict:
-    """Each window's cap for an entry: its own if set (None meaning no cap), else max_usage."""
-    return {w: entry[k] if k in entry else entry.get("max_usage") for w, k in CAP_KEYS.items()}
+    """Each window's cap for an entry: its own if set, else max_usage (100 lifts a cap).
+
+    A blank must not lift the cap a prompt was queued with: 80 queued prompts once ran uncapped
+    after a save with both fields empty."""
+    return {
+        w: entry.get(k) if entry.get(k) is not None else entry.get("max_usage")
+        for w, k in CAP_KEYS.items()
+    }
 
 
 def blocked_until(entry: dict) -> Optional[datetime]:

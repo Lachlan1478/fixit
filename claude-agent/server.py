@@ -297,7 +297,7 @@ async def delete_queued(entry_id: str):
 
 
 class QueueCaps(BaseModel):
-    max_five_hour: int | None = Field(default=None, ge=1, le=100)  # None: no cap on that window
+    max_five_hour: int | None = Field(default=None, ge=1, le=100)  # None: the cap it was queued with
     max_seven_day: int | None = Field(default=None, ge=1, le=100)
 
 
