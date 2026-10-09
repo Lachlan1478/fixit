@@ -56,8 +56,19 @@ async def test_scrollback_is_capped_and_offsets_survive_the_trim(tmp_path, monke
     await shell.write(b"seq 1 2000; echo fin-$((1+1))\n")
     await until(shell, lambda d: b"fin-2" in d)
     data, end = shell.since(0)
-    assert len(data) <= 2000 and end > 2000
+    assert len(shell.buf) <= 2000 and end > 2000
     assert shell.since(end) == (b"", end)
+
+
+@pytest.mark.unit
+async def test_a_replay_restores_modes_set_by_trimmed_output(tmp_path, monkeypatch):
+    monkeypatch.setattr(shells, "SCROLLBACK", 2000)
+    shell = shells.open("a", str(tmp_path), 80, 24)
+    await shell.write(b"printf '\\033[?1049h\\033[?1000;1006h\\033[?1006l'; seq 1 2000; echo fin-$((1+1))\n")
+    await until(shell, lambda d: b"fin-2" in d)
+    data, end = shell.since(None)
+    assert b"\x1b[?1049h\x1b[?1000h\x1b[?1006l\n" in data[:40]
+    assert shell.since(end - 5)[0] == bytes(shell.buf[-5:])
 
 
 @pytest.mark.unit

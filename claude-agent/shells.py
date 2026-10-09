@@ -4,6 +4,7 @@ import fcntl
 import io
 import os
 import pty
+import re
 import signal
 import struct
 import termios
@@ -12,6 +13,8 @@ import time
 
 SCROLLBACK = 256 * 1024
 LOG_DIR = os.path.join(os.environ.get("AGENT_LOGS_DIR") or os.path.join(os.path.dirname(__file__), "logs"), "shells")
+
+_MODE = re.compile(rb"\x1b\[\?([\d;]+)([hl])")
 
 _shells: dict[str, "Shell"] = {}
 
@@ -24,6 +27,8 @@ class Shell:
         self.log.seek(max(self.log.seek(0, os.SEEK_END) - SCROLLBACK, 0))
         self.buf = bytearray(self.log.read())
         self.start = 0  # stream offset of buf[0]
+        # DEC private modes (alternate screen, mouse tracking) set by output already trimmed from buf.
+        self.modes: dict[bytes, bytes] = {}
         self.exited = False
         self.changed = asyncio.Event()
         self._record(f"\r\n\x1b[2m[shell started {time.strftime('%Y-%m-%d %H:%M:%S')} in {cwd}]\x1b[0m\r\n".encode())
@@ -64,13 +69,19 @@ class Shell:
         self.buf += data
         drop = len(self.buf) - SCROLLBACK
         if drop > 0:
+            for m in _MODE.finditer(self.buf, 0, drop + 16):
+                if m.start() < drop:
+                    self.modes.update((mode, m[2]) for mode in m[1].split(b";"))
             del self.buf[:drop]
             self.start += drop
 
     def since(self, pos: int | None) -> tuple[bytes, int]:
         """Output after stream offset `pos` (the whole scrollback for None or a trimmed offset), and the offset it ends at."""
-        at = max(self.start if pos is None else pos, self.start) - self.start
-        return bytes(self.buf[at:]), self.start + len(self.buf)
+        end = self.start + len(self.buf)
+        if pos is None or pos < self.start:
+            # A replay must restore the modes the trimmed output set, or a full-screen app's repaints land in the scrollback.
+            return b"".join(b"\x1b[?" + mode + v for mode, v in self.modes.items()) + bytes(self.buf), end
+        return bytes(self.buf[pos - self.start:]), end
 
     async def write(self, data: bytes) -> None:
         while data and not self.exited:
