@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Persona: changes and log</title>
+  <style>
+    :root {
+      --bg: #0f0f11; --surface: #1a1a1f; --surface2: #24242b;
+      --border: #2e2e38; --text: #e8e8f0; --muted: #888899;
+      --accent: #7c6af7; --green: #22c55e; --red: #ef4444; --r: 8px;
+    }
+    body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 -apple-system, system-ui, sans-serif; }
+    main { max-width: 900px; margin: 0 auto; padding: 20px 16px 60px; }
+    h1 { font-size: 18px; margin: 0 0 4px; }
+    h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 28px 0 10px; }
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r); padding: 12px 14px; margin-bottom: 10px; }
+    .row { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; }
+    .title { font-weight: 600; }
+    .meta, .muted { color: var(--muted); font-size: 12px; }
+    .reverted .title { text-decoration: line-through; color: var(--muted); }
+    .badge { font-size: 11px; padding: 1px 7px; border-radius: 99px; background: var(--surface2); color: var(--muted); white-space: nowrap; }
+    .evals { margin-top: 8px; font-size: 12px; display: grid; gap: 4px; }
+    .evals b { color: var(--text); font-weight: 600; }
+    button { background: transparent; color: var(--red); border: 1px solid var(--red); border-radius: 6px; padding: 5px 12px; font: inherit; font-size: 13px; cursor: pointer; white-space: nowrap; }
+    button:hover { background: var(--red); color: #fff; }
+    button:disabled { opacity: .5; cursor: wait; }
+    details summary { cursor: pointer; list-style: none; }
+    pre { white-space: pre-wrap; word-break: break-word; background: var(--surface2); border-radius: 6px; padding: 8px; font-size: 12px; max-height: 260px; overflow: auto; margin: 6px 0 0; }
+    #toast { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); background: var(--surface2); border: 1px solid var(--border); padding: 8px 14px; border-radius: var(--r); display: none; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Persona</h1>
+  <div class="muted">Every change the persona project makes is a git commit you can revert here. Evals and every model call are logged below.</div>
+  <h2>Changes</h2>
+  <div id="changes" class="muted">Loading…</div>
+  <h2>Model calls (latest 50)</h2>
+  <div id="calls" class="muted">Loading…</div>
+</main>
+<div id="toast"></div>
+<script>
+  // Served at /static/persona.html directly or /agent/static/persona.html through the dashboard proxy.
+  const BASE = location.pathname.replace(/\/static\/persona\.html$/, '');
+  const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+  const when = ts => new Date(ts).toLocaleString('en-AU', {dateStyle: 'medium', timeStyle: 'short'});
+  const pct = x => x == null ? '–' : Math.round(x * 100) + '%';
+
+  function toast(msg) {
+    const t = document.getElementById('toast');
+    t.textContent = msg; t.style.display = 'block';
+    setTimeout(() => t.style.display = 'none', 5000);
+  }
+
+  function evalLine(e) {
+    const p = e.modes.persona, g = e.modes.generic, v = e.persona_vs_generic;
+    const cal = e.calibration ? ` · by confidence: ${e.calibration.map(c => pct(c.intent_match)).join(' → ')}` : '';
+    return `<div><b>${esc(e.run)}</b> (${esc(e.split)}, n=${e.n}${e.dirty ? ', uncommitted edits' : ''}): ` +
+      `beats generic ${v ? `${v.wins}–${v.losses}` : '–'} · intent ${pct(p.intent_match)} vs ${pct(g.intent_match)} · ` +
+      `judge spots real ${pct(p.judge_spots_real)}${cal}</div>`;
+  }
+
+  async function loadChanges() {
+    const list = await fetch(`${BASE}/persona/changes`).then(r => r.json());
+    document.getElementById('changes').innerHTML = list.length ? list.map(c => `
+      <div class="card ${c.reverted_by ? 'reverted' : ''}">
+        <div class="row">
+          <div>
+            <div class="title">${esc(c.title)}</div>
+            <div class="meta">${when(c.ts)} · <code>${esc(c.id)}</code> · ${esc(c.repo.split('/').pop())}</div>
+            ${c.detail ? `<div class="muted">${esc(c.detail)}</div>` : ''}
+          </div>
+          ${c.reverted_by
+            ? `<span class="badge">reverted ${when(c.reverted_by.ts)} (${esc(c.reverted_by.id)})</span>`
+            : `<button data-id="${esc(c.id)}">Revert</button>`}
+        </div>
+        ${c.evals.length ? `<div class="evals">${c.evals.map(evalLine).join('')}</div>` : ''}
+      </div>`).join('') : 'No changes yet.';
+  }
+
+  async function loadCalls() {
+    const list = await fetch(`${BASE}/persona/calls?limit=50`).then(r => r.json());
+    document.getElementById('calls').innerHTML = list.length ? list.map(c => `
+      <details class="card">
+        <summary class="row"><span>${esc(c.caller)} · ${esc(c.model)}</span><span class="meta">${when(c.ts)}</span></summary>
+        <div class="meta">Input</div><pre>${esc(c.prompt)}</pre>
+        <div class="meta">Output</div><pre>${esc(c.output)}</pre>
+      </details>`).join('') : 'No calls yet.';
+  }
+
+  document.getElementById('changes').addEventListener('click', async e => {
+    const id = e.target.dataset?.id;
+    if (!id || !confirm(`Revert change ${id}? This makes a new git commit undoing it.`)) return;
+    e.target.disabled = true;
+    const r = await fetch(`${BASE}/persona/revert/${id}`, {method: 'POST'});
+    const body = await r.json();
+    toast(r.ok ? `Reverted in commit ${body.revert_commit}` : `Could not revert: ${body.detail}`);
+    loadChanges();
+  });
+
+  loadChanges();
+  loadCalls();
+</script>
+</body>
+</html>

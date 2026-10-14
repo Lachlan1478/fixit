@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field
 
 import analytics
 import claude_session as cs
+import persona_routes
 import rate_limit as rl
 import shells
 
@@ -80,6 +81,8 @@ async def require_token(request: Request, response: Response) -> None:
 
 
 _PROTECTED = [Depends(require_token)]
+
+app.include_router(persona_routes.router, dependencies=_PROTECTED)
 
 app.mount(
     "/static",
