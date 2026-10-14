@@ -68,8 +68,14 @@ Known gaps:
 ### Phase 5: Capability ladder
 One level at a time. Each level runs the same loop: change on dev, offline gate, live trial, Gaz signs off, promote. A level must not lower any earlier level's score; `evaluate.py` on the frozen holdout is the regression suite. Scores per version go in `scoreboard.md`.
 
-- [ ] **L1 Confidence.** The persona returns `{message, confidence}` and can abstain. Also fix the jargon gap: "asks what it means" when Claude's options use terms Gaz has not used.
+- [~] **L1 Confidence.** The persona returns `{message, confidence}` and can abstain. Also fix the jargon gap.
   - Gate: on the holdout, the high-confidence third reaches ≥70% intent match, with no drop in win-rate.
+  - Attempt 1 (confidence asked in the same call, plus the jargon rule) was rejected. Calibration worked (20% → 24% → 55%), but every holdout score fell: win-rate 70% → 62%, judge spots real 50% → 58%. Not committed.
+  - Attempt 2 is committed. It keeps the v3 generation and adds a separate confidence call. Nothing regressed: win-rate 68%, judge spots real 44%. Calibration rises 24% → 30% → 47%, so the gate is not met.
+  - High-confidence "continue" is right 3/6 on the holdout and 4/6 on dev. Every miss was a cut-off where he asked "where are we at?" instead, which is harmless.
+  - Lesson: the 70% bar on next-move intent is probably unreachable from the transcript alone. Gate each later level on precision for the specific move it automates, measured live in L2.
+  - The jargon rule is untested on its own; retry it as a separate change.
+
 - [ ] **L2 Shadow (live, read-only).** After each Projects-tab run, the persona predicts Gaz's next prompt and logs it beside what he really typed (`data/shadow.jsonl`, joined from `sessions.jsonl`). It needs no agent-server change, and it grows a fresh test set every day.
   - Gate: 2 weeks of data, and the confidence scores stay calibrated on live data.
 - [ ] **L3 Suggest.** Ghost text in the Projects terminal input; Tab accepts, typing overrides. Acceptance rate is the truest metric there is.

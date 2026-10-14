@@ -2,8 +2,9 @@
 import json, math, os, random, sys
 from concurrent.futures import ThreadPoolExecutor
 
+import ledger
 from label import label_batch
-from persona import DATA, ask, generate, parse_array, train_pairs
+from persona import DATA, ask, confidence, generate, parse_array, train_pairs
 
 MODES = ["persona", "generic"]
 DEV_PAIRS = 100
@@ -56,6 +57,20 @@ def sign_test_p(wins, losses):
     return min(1.0, 2 * sum(math.comb(n, j) for j in range(k, n + 1)) / 2 ** n) if n else 1.0
 
 
+def calibration(conf, hits):
+    """Intent match per confidence third, lowest first: rising accuracy means the confidence can gate actions."""
+    order = sorted(range(len(conf)), key=lambda i: conf[i])
+    thirds = [order[i * len(order) // 3:(i + 1) * len(order) // 3] for i in range(3)]
+    return [{"mean_confidence": round(sum(conf[i] for i in t) / len(t), 2), "intent_match": round(sum(hits[i] for i in t) / len(t), 3), "n": len(t)} for t in thirds]
+
+
+def tested_version():
+    """The persona commit being evaluated, and whether persona/ had uncommitted edits on top of it."""
+    repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    sha = ledger._git(repo, "log", "-1", "--format=%H", "--", "persona")[:10]
+    return sha, bool(ledger._git(repo, "status", "--porcelain", "--", "persona"))
+
+
 def split(name):
     """Return the eval rows: the holdout, or dev (the latest ~100 train pairs, used for tuning the profile)."""
     train = train_pairs()
@@ -79,13 +94,18 @@ def main(run, split_name, limit=None):
     for mode in MODES:
         with ThreadPoolExecutor(4) as pool:
             gen[mode] = [g for part in pool.map(lambda c: generate(c, mode), chunks) for g in part]
+    with ThreadPoolExecutor(4) as pool:
+        conf = [c for part in pool.map(lambda i: confidence(rows[i:i + 8], gen["persona"][i:i + 8]), range(0, len(rows), 8)) for c in part]
     report = {"run": run, "split": split_name, "n": len(rows), "modes": {}}
     for mode in MODES:
         fake = [dict(r, prompt=g) for r, g in zip(rows, gen[mode])]
         labels = {}
         for chunk in [list(enumerate(fake))[i:i + 40] for i in range(0, len(fake), 40)]:
             labels.update(label_batch(chunk))
-        intent = sum(labels.get(i, {}).get("intent") == gold[r["id"]]["intent"] for i, r in enumerate(rows)) / len(rows)
+        hits = [labels.get(i, {}).get("intent") == gold[r["id"]]["intent"] for i, r in enumerate(rows)]
+        intent = sum(hits) / len(rows)
+        if mode == "persona":
+            report["calibration"] = calibration(conf, hits)
         length = sum(.5 <= (len(g) + 1) / (len(r["prompt"]) + 1) <= 2 for g, r in zip(gen[mode], rows)) / len(rows)
         detected = sum(real_or_fake(rows, gen[mode], rng)) / len(rows)
         report["modes"][mode] = {"intent_match": round(intent, 3), "length_within_2x": round(length, 3), "judge_spots_real": round(detected, 3)}
@@ -93,8 +113,9 @@ def main(run, split_name, limit=None):
         v = pairwise(rows, gen, a, b, rng)
         w, l = v.count("A"), v.count("B")
         report[f"{a}_vs_{b}"] = {"wins": w, "losses": l, "ties": v.count("tie"), "win_rate_ex_ties": round(w / max(w + l, 1), 3), "p": round(sign_test_p(w, l), 4)}
-    report["samples"] = [{"prev": r["prev"][-300:], "real": r["prompt"], "gold": gold[r["id"]]["intent"], **{m: gen[m][i] for m in MODES}} for i, r in enumerate(rows)]
+    report["samples"] = [{"prev": r["prev"][-300:], "real": r["prompt"], "gold": gold[r["id"]]["intent"], "confidence": conf[i], **{m: gen[m][i] for m in MODES}} for i, r in enumerate(rows)]
     json.dump(report, open(os.path.join(DATA, f"eval_{run}.json"), "w"), indent=1, ensure_ascii=False)
+    ledger.record_eval(*tested_version(), run, report)
     print(json.dumps({k: v for k, v in report.items() if k != "samples"}, indent=1))
 
 

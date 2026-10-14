@@ -45,9 +45,9 @@ def commit(repo, paths, title, detail="", metrics=None):
     return sha[:10]
 
 
-def record_eval(change_id, run, report):
-    """Attach an evaluation's headline numbers to a change."""
-    _append(LEDGER, {"kind": "eval", "id": change_id, "run": run, "split": report["split"], "n": report["n"],
+def record_eval(change_id, dirty, run, report):
+    """Attach an evaluation's headline numbers to a change; dirty means it ran on uncommitted edits on top of it."""
+    _append(LEDGER, {"kind": "eval", "id": change_id, "dirty": dirty, "run": run, "calibration": report.get("calibration"), "split": report["split"], "n": report["n"],
                      "modes": report["modes"], "persona_vs_generic": report.get("persona_vs_generic")})
 
 

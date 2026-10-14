@@ -49,5 +49,27 @@ def generate(rows, mode="persona"):
     return out
 
 
+CONFIDENCE = """For each item: what Claude last said to Gaz, and a guess at Gaz's next message.
+Give the probability (0-1) that his real next message makes the same move as the guess (continue, approve, ask status, verify, report a problem, question, refine, new task, ship).
+High only when the situation dictates the move (Claude was cut off; Claude asked a yes/no on something he requested). Low when he could plausibly pivot or ask something else.
+Return ONLY a JSON array: [{{"id": <id>, "confidence": <0-1>}}]
+
+{items}"""
+
+
+def confidence(rows, messages):
+    """Separate scoring call per batch, so asking for confidence cannot change what generate() writes."""
+    system = open(os.path.join(HERE, "profile.md")).read()
+    out = []
+    for start in range(0, len(rows), BATCH):
+        items = [f"### id {n}\nClaude's last message (tail): {row['prev'][-1500:]!r}\nGuess: {msg!r}"
+                 for n, (row, msg) in enumerate(zip(rows[start:start + BATCH], messages[start:start + BATCH]))]
+        result = {x["id"]: float(x["confidence"]) for x in parse_array(ask(CONFIDENCE.format(items="\n\n".join(items)), system=system, caller="confidence"))}
+        out += [result.get(n, 0.0) for n in range(len(items))]
+    return out
+
+
 if __name__ == "__main__":
-    print(generate([{"prev": sys.stdin.read(), "project": sys.argv[1] if len(sys.argv) > 1 else ""}])[0])
+    row = {"prev": sys.stdin.read(), "project": sys.argv[1] if len(sys.argv) > 1 else ""}
+    message = generate([row])[0]
+    print(json.dumps({"message": message, "confidence": confidence([row], [message])[0]}))
