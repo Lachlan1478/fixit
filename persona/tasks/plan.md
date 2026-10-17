@@ -66,6 +66,8 @@ Known gaps:
 **Checkpoint C (done):** the persona beats both baselines on the judge win-rate with p < 0.05, and Gaz blind-rates 20 mixed real and persona prompts.
 
 ### Phase 5: Capability ladder
+**Re-scope (2026-10-17, Gaz):** "continue", status checks and greetings exist only because a human stalls or loses track. The persona has the whole session in front of it and does not make those moves. It is judged only on substantive prompts (approve, question, refine, verify, report a problem, new task, ship): 60 dev and 131 holdout. Stalled runs are resumed by the harness, not the persona. The persona now sees the session so far (up to 6,000 chars), not just Claude's last message.
+
 One level at a time. Each level runs the same loop: change on dev, offline gate, live trial, Gaz signs off, promote. A level must not lower any earlier level's score; `evaluate.py` on the frozen holdout is the regression suite. Scores per version go in `scoreboard.md`.
 
 - [~] **L1 Confidence.** The persona returns `{message, confidence}` and can abstain. Also fix the jargon gap.
@@ -76,13 +78,21 @@ One level at a time. Each level runs the same loop: change on dev, offline gate,
   - Lesson: the 70% bar on next-move intent is probably unreachable from the transcript alone. Gate each later level on precision for the specific move it automates, measured live in L2.
   - The jargon rule is untested on its own; retry it as a separate change.
 
+- [x] **L1.5 Substance (two-step persona).** The first call decides the move from Gaz's priorities and the whole session; the second rewrites it in his voice. The eval gained a 1–5 "sensible move" judge (does the move advance what he is trying to do?), because many real prompts are pivots the transcript cannot predict.
+  - Holdout, 127 substantive prompts; new persona vs previous persona vs generic with the full session:
+    - sensible move: 3.18 vs 2.65 vs 2.76
+    - intent match: 45% vs 32% vs 38%
+    - judge spots the real prompt: 43% vs 53% vs 90%
+    - closer to the real prompt: beats generic 84–33 (p < 0.0001) and the previous persona 54–48 (not significant)
+  - Tried and rejected on dev: one call with the full session (generic made better moves) and a stricter "one ask" profile (lost to the previous persona 18–38).
+  - Next: set `BASELINE_COMMIT` in `persona.py` to this change's commit.
 - [ ] **L2 Shadow (live, read-only).** After each Projects-tab run, the persona predicts Gaz's next prompt and logs it beside what he really typed (`data/shadow.jsonl`, joined from `sessions.jsonl`). It needs no agent-server change, and it grows a fresh test set every day.
   - Gate: 2 weeks of data, and the confidence scores stay calibrated on live data.
 - [ ] **L3 Suggest.** Ghost text in the Projects terminal input; Tab accepts, typing overrides. Acceptance rate is the truest metric there is.
   - Gate: ≥40% of suggestions accepted unedited for control moves (continue, status, try now).
-- [ ] **L4 Autopilot: continue.** It sends `continue` itself when a run is cut off (session limit reset, timeout, API error). The only uncertainty is timing.
-  - Gate: 20 autonomous sends Gaz would have made, 0 regrets in his review of the log, and a cap per session.
-- [ ] **L5 Autopilot: status and verify.** When a job is queued or Claude says it is deployed, it asks "status update?", "is this live?" or "have u tested this?", and only then pings Gaz with the answer.
+- [ ] **L4 Auto-resume (harness, not persona).** When a run is cut off (session limit reset, timeout, API error), the agent server resumes it itself. No model judgement is involved.
+  - Gate: every resume is logged, and a cap per session holds.
+- [ ] **L5 Autopilot: verify.** When Claude says something is fixed or deployed, the persona asks "is this live?" or "have u tested this?" itself, and pings Gaz only with the answer.
   - Gate: as L4, plus Gaz rates the pings useful.
 - [ ] **L6 Approve.** It picks among Claude's options like Gaz would, but never anything that ships, deletes or spends. This needs a new eval: an option-choice set (Claude offers 1/2/3, which did Gaz pick).
   - Gate: matches his pick ≥70%, then a live trial with a 2-minute veto window.

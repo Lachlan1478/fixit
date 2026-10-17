@@ -4,14 +4,21 @@ from concurrent.futures import ThreadPoolExecutor
 
 import ledger
 from label import label_batch
-from persona import DATA, ask, confidence, generate, parse_array, train_pairs
+from persona import DATA, ask, confidence, generate, parse_array, train_pairs, with_history
 
-MODES = ["persona", "generic"]
+MODES = ["persona", "baseline", "generic"]
+# Moves that only exist because a human stalls or loses track; the persona is not judged on them.
+CONTROL = {"continue", "status", "chitchat"}
 DEV_PAIRS = 100
 JUDGE_BATCH = 10
 PAIRWISE = """For each item: the assistant's last message, what the user ACTUALLY typed next, and two guesses A and B.
 Which guess is closer to the real message, first in intent (what it asks the assistant to do next), then in style (length, tone, wording)?
 Return ONLY a JSON array: [{{"id": <id>, "closer": "A" | "B" | "tie"}}]
+
+{items}"""
+SENSIBLE = """For each item: a coding session between a user and an AI assistant, what the user actually typed next (one example of a good move, not the only one), and candidate next messages.
+Rate each candidate 1-5: is it a sensible next move for this user here? 5 = advances what he is clearly trying to do, as well as or better than his real message. 3 = plausible but weaker or off to the side. 1 = wrong: misreads the session, reopens something settled, repeats work, asks for something already answered, or is unsafe.
+Return ONLY a JSON array: [{{"id": <id>, "scores": {{"<candidate letter>": <1-5>, ...}}}}]
 
 {items}"""
 REAL_OR_FAKE = """For each item: an assistant's last message, then two candidate replies. One was typed by the human user, the other written by an AI imitating him.
@@ -39,6 +46,22 @@ def pairwise(rows, gen, a_mode, b_mode, rng):
         swap = {"A": "B", "B": "A", "tie": "tie"}
         return [swap[verdicts.get(n, "tie")] if flip else verdicts.get(n, "tie") for n, (_, flip) in enumerate(chunk)]
     return batched(judge, list(zip(range(len(rows)), flips)))
+
+
+def sensible(rows, gen, rng):
+    """Mean 1-5 sensible-move score per mode; candidates are shuffled and lettered so the judge cannot tell modes apart."""
+    def judge(chunk):
+        items, keys = [], []
+        for n, i in enumerate(chunk):
+            modes = MODES[:]
+            rng.shuffle(modes)
+            keys.append(modes)
+            cands = "\n".join(f"{chr(65 + k)}: {gen[m][i][:500]!r}" for k, m in enumerate(modes))
+            items.append(f"### id {n}\nSESSION (tail): {rows[i]['history'][-2500:] or rows[i]['prev'][-1500:]}\nREAL NEXT: {rows[i]['prompt'][:400]!r}\n{cands}")
+        scores = {x["id"]: x["scores"] for x in parse_array(ask(SENSIBLE.format(items="\n\n".join(items)), caller="judge:sensible"))}
+        return [{m: scores.get(n, {}).get(chr(65 + k)) for k, m in enumerate(keys[n])} for n in range(len(chunk))]
+    per_row = batched(judge, list(range(len(rows))), size=6)
+    return {m: round(sum(r[m] for r in per_row if r[m]) / max(1, sum(1 for r in per_row if r[m])), 2) for m in MODES}
 
 
 def real_or_fake(rows, fakes, rng):
@@ -71,6 +94,12 @@ def tested_version():
     return sha, bool(ledger._git(repo, "status", "--porcelain", "--", "persona"))
 
 
+def resent(row, corpus):
+    """A prompt re-sent after a failed run; like "continue" it is a stall workaround, and the history already holds it."""
+    key = " ".join(row["prompt"][:60].lower().split())
+    return any(" ".join(r["prompt"][:60].lower().split()) == key for r in corpus if r["session"] == row["session"] and r["ts"] < row["ts"])
+
+
 def split(name):
     """Return the eval rows: the holdout, or dev (the latest ~100 train pairs, used for tuning the profile)."""
     train = train_pairs()
@@ -86,8 +115,9 @@ def split(name):
 
 
 def main(run, split_name, limit=None):
-    rows = split(split_name)[:limit]
     gold = json.load(open(os.path.join(DATA, "labels.json")))
+    corpus = [json.loads(l) for l in open(os.path.join(DATA, "corpus.jsonl"))]
+    rows = with_history([r for r in split(split_name) if gold[r["id"]]["intent"] not in CONTROL and not resent(r, corpus)][:limit], corpus)
     rng = random.Random(0)
     chunks = [rows[i:i + 8] for i in range(0, len(rows), 8)]
     gen = {}
@@ -109,7 +139,9 @@ def main(run, split_name, limit=None):
         length = sum(.5 <= (len(g) + 1) / (len(r["prompt"]) + 1) <= 2 for g, r in zip(gen[mode], rows)) / len(rows)
         detected = sum(real_or_fake(rows, gen[mode], rng)) / len(rows)
         report["modes"][mode] = {"intent_match": round(intent, 3), "length_within_2x": round(length, 3), "judge_spots_real": round(detected, 3)}
-    for a, b in [("persona", "generic")]:
+    for mode, score in sensible(rows, gen, rng).items():
+        report["modes"][mode]["sensible_1_5"] = score
+    for a, b in [("persona", "generic"), ("persona", "baseline")]:
         v = pairwise(rows, gen, a, b, rng)
         w, l = v.count("A"), v.count("B")
         report[f"{a}_vs_{b}"] = {"wins": w, "losses": l, "ties": v.count("tie"), "win_rate_ex_ties": round(w / max(w + l, 1), 3), "p": round(sign_test_p(w, l), 4)}
