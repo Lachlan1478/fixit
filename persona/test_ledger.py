@@ -29,3 +29,18 @@ def test_commit_then_revert(tmp_path, monkeypatch):
     assert not (repo / "profile.md").exists()
     assert (repo / "other.txt").read_text() == "uncommitted edit from another session\n"
     assert ledger.changes()[0]["reverted_by"]["by"] == "test"
+
+
+def test_revert_runs_undo(tmp_path, monkeypatch):
+    monkeypatch.setattr(ledger, "LEDGER", str(tmp_path / "ledger.jsonl"))
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    git(repo, "init", "-q")
+    git(repo, "config", "user.email", "t@t")
+    git(repo, "config", "user.name", "t")
+    (repo / "job.sh").write_text("echo hi\n")
+    side_effect = tmp_path / "installed"
+    side_effect.write_text("x")
+    cid = ledger.commit(str(repo), ["job.sh"], "install job", undo=f"rm {side_effect}")
+    ledger.revert(cid)
+    assert not side_effect.exists()

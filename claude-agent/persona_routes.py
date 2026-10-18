@@ -26,6 +26,13 @@ async def calls(limit: int = 50):
     return ledger.calls(limit)
 
 
+@router.get("/persona/shadow")
+async def shadow(limit: int = 50):
+    import shadow as sh  # lazy: the shadow runner pulls in the whole persona package
+    rows = sh.shadowed()
+    return {"summary": sh.summary(rows), "rows": rows[-limit:][::-1]}
+
+
 @router.post("/persona/revert/{change_id}")
 async def revert(change_id: str):
     if not any(c["id"] == change_id for c in ledger.changes()):

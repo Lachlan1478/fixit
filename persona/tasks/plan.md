@@ -86,7 +86,9 @@ One level at a time. Each level runs the same loop: change on dev, offline gate,
     - closer to the real prompt: beats generic 84–33 (p < 0.0001) and the previous persona 54–48 (not significant)
   - Tried and rejected on dev: one call with the full session (generic made better moves) and a stricter "one ask" profile (lost to the previous persona 18–38).
   - Next: set `BASELINE_COMMIT` in `persona.py` to this change's commit.
-- [ ] **L2 Shadow (live, read-only).** After each Projects-tab run, the persona predicts Gaz's next prompt and logs it beside what he really typed (`data/shadow.jsonl`, joined from `sessions.jsonl`). It needs no agent-server change, and it grows a fresh test set every day.
+- [~] **L2 Shadow (live, read-only), running since 2026-10-18.** `shadow.py` runs every 30 minutes (LaunchAgent `com.claude.persona-shadow`). For each prompt Gaz typed after the 13 Oct freeze, it logs what the persona would have sent, using only the session up to that point. Rows go to `data/shadow.jsonl` and the Shadow section of `/agent/persona`. Stall moves and resends are logged but not scored. Reverting the change unloads the LaunchAgent.
+  - First run: 61 prompts, 46 substantive; 4.15/5 sensible (85% scored 4+), intent 48%. Single-candidate scoring is more lenient than the three-way eval, so this is a trend line, not comparable with 3.18.
+  - Old description: After each Projects-tab run, the persona predicts Gaz's next prompt and logs it beside what he really typed (`data/shadow.jsonl`, joined from `sessions.jsonl`). It needs no agent-server change, and it grows a fresh test set every day.
   - Gate: 2 weeks of data, and the confidence scores stay calibrated on live data.
 - [ ] **L3 Suggest.** Ghost text in the Projects terminal input; Tab accepts, typing overrides. Acceptance rate is the truest metric there is.
   - Gate: ≥40% of suggestions accepted unedited for control moves (continue, status, try now).

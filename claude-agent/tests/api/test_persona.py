@@ -46,3 +46,17 @@ async def test_revert_then_refuse_second(client, change):
 @pytest.mark.api
 async def test_revert_unknown(client, change):
     assert (await client.post("/persona/revert/nope")).status_code == 404
+
+
+@pytest.mark.api
+async def test_shadow_rows_and_summary(client, tmp_path, monkeypatch):
+    import json
+    import shadow as sh
+    path = tmp_path / "shadow.jsonl"
+    rows = [{"id": "a", "real": "fix all", "persona": "fix all", "real_intent": "approve", "persona_intent": "approve", "control": False, "sensible": 5},
+            {"id": "b", "real": "continue", "persona": "do it", "real_intent": "continue", "persona_intent": "approve", "control": True, "sensible": None}]
+    path.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    monkeypatch.setattr(sh, "SHADOW", str(path))
+    body = (await client.get("/persona/shadow")).json()
+    assert body["rows"][0]["id"] == "b"
+    assert body["summary"]["all"] == {"n": 1, "intent_match": 1.0, "sensible_1_5": 5.0, "sensible_4_plus": 1.0}

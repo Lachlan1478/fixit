@@ -36,12 +36,15 @@ def _git(repo, *args):
     return run.stdout.strip()
 
 
-def commit(repo, paths, title, detail="", metrics=None):
-    """Commit only `paths` in `repo` (other sessions' work stays untouched) and record it as a revertable change."""
+def commit(repo, paths, title, detail="", metrics=None, undo=None):
+    """Commit only `paths` in `repo` (other sessions' work stays untouched) and record it as a revertable change.
+
+    `undo` is a shell command that reverses side effects outside git (e.g. unloading a LaunchAgent); revert runs it.
+    """
     _git(repo, "add", "--", *paths)
     _git(repo, "commit", "-m", f"{title}\n\n{detail}".strip(), "--only", "--", *paths)
     sha = _git(repo, "rev-parse", "HEAD")
-    _append(LEDGER, {"kind": "change", "id": sha[:10], "repo": repo, "commit": sha, "title": title, "detail": detail, "metrics": metrics or {}})
+    _append(LEDGER, {"kind": "change", "id": sha[:10], "repo": repo, "commit": sha, "title": title, "detail": detail, "metrics": metrics or {}, "undo": undo})
     return sha[:10]
 
 
@@ -56,6 +59,8 @@ def revert(change_id, by="dashboard"):
     change = next(e for e in changes() if e["id"] == change_id)
     if change.get("reverted_by"):
         raise RuntimeError(f"{change_id} is already reverted")
+    if change.get("undo"):
+        subprocess.run(change["undo"], shell=True, capture_output=True, text=True)
     _git(change["repo"], "revert", "--no-edit", change["commit"])
     sha = _git(change["repo"], "rev-parse", "HEAD")[:10]
     _append(LEDGER, {"kind": "revert", "id": sha, "reverts": change_id, "repo": change["repo"], "by": by, "title": f"Revert: {change['title']}"})

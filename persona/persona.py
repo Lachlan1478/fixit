@@ -27,7 +27,8 @@ def ask(text, model="sonnet", system=None, caller="cli"):
 
 
 def parse_array(out):
-    return json.loads(out[out.index("["):out.rindex("]") + 1])
+    """The first JSON array in a model reply; models sometimes add a second-guess array after it."""
+    return json.JSONDecoder().raw_decode(out[out.index("["):])[0]
 
 
 def train_pairs():
