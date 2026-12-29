@@ -11,7 +11,7 @@ HOLDOUT = 0.2
 CUTOFF = "2026-10-13T10:40"
 # Phrases that only automation and agent-server smoke tests send.
 BOT = re.compile(r"^You are (running|reading|extracting|transcribing|preparing)|^This session is being continued from a previous conversation"
-                 r"|Use the Bash tool|Run exactly this shell command|reply with (only|exactly)|no tools|stop.button|queue-check|^Run `sleep|allowed\.py|lt-demo\.md|the Write tool|^Your previous run in this repo", re.I)
+                 r"|Use the Bash tool|Run exactly this shell command|reply with (only|exactly)|no tools|stop.button|queue-check|^Run `sleep|allowed\.py|lt-demo\.md|the Write tool|^Your previous run in this repo|^You are (the \w+ page team|management of the)", re.I)
 
 
 def clean(text):

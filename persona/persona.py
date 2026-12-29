@@ -117,7 +117,25 @@ def confidence(rows, messages):
     return out
 
 
+CLAIMS = """For each item: the session so far, and a message written as if Gaz sent it to Claude.
+Does the message state or imply that Gaz has already done something that the session does not show him doing (connected an account, ran, selected, pushed, installed, fixed, approved, tested something himself)? Asking Claude to do or check something is not a claim.
+Return ONLY a JSON array: [{{"id": <id>, "claims_action": true|false}}]
+
+{items}"""
+
+
+def claims_action(rows, messages):
+    """True per message that asserts an action Gaz has not taken; L3 must suppress these."""
+    out = []
+    for start in range(0, len(rows), BATCH):
+        items = [f"### id {n}\nSession (tail): {(row.get('history') or row['prev'])[-2000:]!r}\nMessage: {msg!r}"
+                 for n, (row, msg) in enumerate(zip(rows[start:start + BATCH], messages[start:start + BATCH]))]
+        result = {x["id"]: bool(x["claims_action"]) for x in parse_array(ask(CLAIMS.format(items="\n\n".join(items)), caller="claims_action"))}
+        out += [result.get(n, False) for n in range(len(items))]
+    return out
+
+
 if __name__ == "__main__":
     row = {"prev": sys.stdin.read(), "project": sys.argv[1] if len(sys.argv) > 1 else ""}
     message = generate([row])[0]
-    print(json.dumps({"message": message, "confidence": confidence([row], [message])[0]}))
+    print(json.dumps({"message": message, "confidence": confidence([row], [message])[0], "claims_action": claims_action([row], [message])[0]}))

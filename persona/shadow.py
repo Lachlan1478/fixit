@@ -6,9 +6,9 @@ fact is the same test as predicting live. Writes data/shadow.jsonl.
 import fcntl, json, os, sys
 
 from evaluate import CONTROL, SENSIBLE, resent
-from extract import CUTOFF, from_claude_projects
+from extract import CUTOFF, from_agent_sessions, from_claude_projects
 from label import label_batch
-from persona import DATA, ask, generate, parse_array, with_history
+from persona import DATA, ask, claims_action, generate, parse_array, with_history
 
 SHADOW = os.path.join(DATA, "shadow.jsonl")
 MAX_PER_RUN = 48
@@ -16,7 +16,10 @@ PASTED_CHARS = 1000
 
 
 def live_rows():
-    rows = sorted(from_claude_projects(), key=lambda r: r["ts"] or "")
+    rows = list(from_claude_projects())
+    seen = {(r["session"], r["prompt"]) for r in rows}
+    rows += [r for r in from_agent_sessions() if (r["session"], r["prompt"]) not in seen]
+    rows.sort(key=lambda r: r["ts"] or "")
     for r in rows:
         r["id"] = f"{r['session']}|{r['ts']}"
     return rows
@@ -45,6 +48,7 @@ def run():
         return 0
     todo = with_history(todo, rows)
     guesses = generate(todo)
+    claims = claims_action(todo, guesses)
     real = label_batch([(i, r) for i, r in enumerate(todo)])
     mine = label_batch([(i, dict(r, prompt=g)) for i, (r, g) in enumerate(zip(todo, guesses))])
     control = [real[i]["intent"] in CONTROL or resent(r, rows) for i, r in enumerate(todo)]
@@ -54,7 +58,7 @@ def run():
         for i, r in enumerate(todo):
             fh.write(json.dumps({"id": r["id"], "ts": r["ts"], "project": r["project"], "prev": r["prev"][-600:],
                                  "real": r["prompt"], "persona": guesses[i], "real_intent": real[i]["intent"],
-                                 "persona_intent": mine[i]["intent"], "control": control[i], "sensible": scores.get(i)},
+                                 "persona_intent": mine[i]["intent"], "control": control[i], "claims_action": claims[i], "sensible": scores.get(i)},
                                 ensure_ascii=False) + "\n")
     return len(todo)
 
@@ -68,7 +72,8 @@ def summary(rows=None):
         return {"n": len(sub),
                 "intent_match": round(sum(s["real_intent"] == s["persona_intent"] for s in sub) / len(sub), 3) if sub else None,
                 "sensible_1_5": round(sum(scored) / len(scored), 2) if scored else None,
-                "sensible_4_plus": round(sum(x >= 4 for x in scored) / len(scored), 3) if scored else None}
+                "sensible_4_plus": round(sum(x >= 4 for x in scored) / len(scored), 3) if scored else None,
+                "claims_action": sum(bool(s.get("claims_action")) for s in sub)}
     return {"all": stats(rows), "last_50": stats(rows[-50:])}
 
 

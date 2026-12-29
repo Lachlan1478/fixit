@@ -88,10 +88,9 @@ One level at a time. Each level runs the same loop: change on dev, offline gate,
   - Next: set `BASELINE_COMMIT` in `persona.py` to this change's commit.
 - [~] **L2 Shadow (live, read-only), running since 2026-10-18.** `shadow.py` runs every 30 minutes (LaunchAgent `com.claude.persona-shadow`). For each prompt Gaz typed after the 13 Oct freeze, it logs what the persona would have sent, using only the session up to that point. Rows go to `data/shadow.jsonl` and the Shadow section of `/agent/persona`. Stall moves and resends are logged but not scored. Reverting the change unloads the LaunchAgent.
   - First run: 61 prompts, 46 substantive; 4.15/5 sensible (85% scored 4+), intent 48%. Single-candidate scoring is more lenient than the three-way eval, so this is a trend line, not comparable with 3.18.
-  - Old description: After each Projects-tab run, the persona predicts Gaz's next prompt and logs it beside what he really typed (`data/shadow.jsonl`, joined from `sessions.jsonl`). It needs no agent-server change, and it grows a fresh test set every day.
-  - Gate: 2 weeks of data, and the confidence scores stay calibrated on live data.
+  - Gate for L3: 2 weeks of rows with the sensible trend holding, and no persona message that claims an action Gaz has not taken. `claims_action()` in `persona.py` now flags such messages and `shadow.py` logs the flag; L3 must suppress flagged ones. On 48 sampled rows it caught all 3 known cases (5 flagged). The clock restarted 2026-12-29: the login expired 11 Dec and automation prompts polluted the scores until `BOT` was fixed.
 - [ ] **L3 Suggest.** Ghost text in the Projects terminal input; Tab accepts, typing overrides. Acceptance rate is the truest metric there is.
-  - Gate: ≥40% of suggestions accepted unedited for control moves (continue, status, try now).
+  - Gate: ≥40% of suggestions accepted, unedited or lightly edited.
 - [ ] **L4 Auto-resume (harness, not persona).** When a run is cut off (session limit reset, timeout, API error), the agent server resumes it itself. No model judgement is involved.
   - Gate: every resume is logged, and a cap per session holds.
 - [ ] **L5 Autopilot: verify.** When Claude says something is fixed or deployed, the persona asks "is this live?" or "have u tested this?" itself, and pings Gaz only with the answer.
