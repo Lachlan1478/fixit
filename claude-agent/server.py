@@ -21,6 +21,7 @@ import analytics
 import claude_session as cs
 import persona_routes
 import rate_limit as rl
+import repos
 import shells
 
 # Browsable/containment root for the file Explorer and file endpoints.
@@ -28,7 +29,6 @@ import shells
 # to expose a wider tree (e.g. the whole code directory).
 WORKSPACE_ROOT = os.path.abspath(os.environ.get("AGENT_WORKSPACE") or os.path.join(os.path.dirname(__file__), ".."))
 from tools.filesystem import read_file as _read_file
-from tools.git import git_diff as _git_diff, git_status as _git_status
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -325,6 +325,40 @@ async def get_history(agent_id: str, events: bool = False):
     }
 
 
+RECAP_PROMPT = ('The user stepped away from this Claude Code session and is back. From the transcript, return ONLY JSON: '
+                '{"task": "<what they are working on, one line>", '
+                '"status": "<where it stands now: done, still running, blocked, or waiting on them; one or two lines>", '
+                '"next": "<the single next step you would suggest, one line>"}')
+_recaps: dict[str, tuple[str, dict]] = {}
+
+
+@app.get("/recap/{agent_id}", dependencies=_PROTECTED)
+async def recap(agent_id: str):
+    """Task, status and a suggested next step for a user back from AFK; a side call, never sent to the session."""
+    turns = cs.get_history(agent_id)
+    live = cs.get_live_run(agent_id)
+    running = live.prompt if live and not live.done else None
+    if not turns and not running:
+        raise HTTPException(status_code=404, detail="No session yet")
+    key = f"{turns[-1].get('ts') if turns else ''}|{running}"
+    if agent_id in _recaps and _recaps[agent_id][0] == key:
+        return _recaps[agent_id][1]
+    text = "\n\n".join(f"{'User' if t['role'] == 'user' else 'Claude'}: {t['content'][-1500:]}" for t in turns[-10:])
+    if running:
+        text += f"\n\nUser: {running}\n(Claude is still working on this.)"
+    proc = await asyncio.create_subprocess_exec(
+        "claude", "-p", "--model", "sonnet", "--tools", "", "--no-session-persistence", "--system-prompt", RECAP_PROMPT,
+        stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL, cwd="/tmp",
+    )
+    out = (await proc.communicate(text.encode()))[0].decode()
+    try:
+        data = json.JSONDecoder().raw_decode(out[out.index("{"):])[0]
+    except ValueError:
+        raise HTTPException(status_code=502, detail="Recap failed")
+    _recaps[agent_id] = (key, data)
+    return data
+
+
 @app.get("/sessions", dependencies=_PROTECTED)
 async def list_sessions():
     """Past chats (from sessions.jsonl), newest first — powers the picker."""
@@ -453,28 +487,9 @@ async def reset_memory(request: ResetMemoryRequest):
     return {"agent_id": agent_id, "status": "reset"}
 
 
-@app.get("/repo", dependencies=_PROTECTED)
-async def get_repo():
-    status_out = await _git_status(WORKSPACE_ROOT)
-    diff_out = await _git_diff(WORKSPACE_ROOT)
-
-    modified = []
-    for line in status_out.splitlines():
-        if line and not line.startswith("##"):
-            fname = line[3:].strip() if len(line) > 3 else line.strip()
-            if " -> " in fname:
-                fname = fname.split(" -> ")[-1].strip()
-            if fname:
-                modified.append(fname)
-
-    diff_file_count = sum(1 for ln in diff_out.splitlines() if ln.startswith("diff --git"))
-
-    return {
-        "status": status_out,
-        "diff": diff_out,
-        "modified_files": modified,
-        "diff_file_count": diff_file_count,
-    }
+@app.get("/repos/unshipped", dependencies=_PROTECTED)
+async def get_unshipped():
+    return await repos.unshipped(WORKSPACE_ROOT)
 
 
 # ── Workspace path resolution + sensitive-file blocklist ─────────────────────
@@ -580,6 +595,11 @@ async def analytics_summary():
     return await asyncio.to_thread(analytics.query_summary)
 
 
+@app.get("/analytics/habits", dependencies=_PROTECTED)
+async def analytics_habits(days: int = 14):
+    return await asyncio.to_thread(analytics.query_habits, days)
+
+
 @app.get("/analytics/sessions", dependencies=_PROTECTED)
 async def analytics_sessions(limit: int = 50, offset: int = 0):
     return {"sessions": await asyncio.to_thread(analytics.query_sessions, limit=limit, offset=offset)}
@@ -675,7 +695,7 @@ async def shell_input(shell_id: ShellId, body: ShellInput):
 
 @app.post("/shell/{shell_id}/resize", dependencies=_PROTECTED)
 async def shell_resize(shell_id: ShellId, size: ShellSize):
-    _running_shell(shell_id).resize(size.cols, size.rows)
+    await _running_shell(shell_id).resize(size.cols, size.rows)
     return {"ok": True}
 
 

@@ -92,6 +92,15 @@ async def test_history_includes_run_events_only_when_asked(client):
     assert (await client.get("/history/hist-events?events=1")).json()["history"][0]["events"] == events
 
 
+@pytest.mark.api
+async def test_history_names_the_prompt_of_a_run_in_flight(client, monkeypatch):
+    live = cs.LiveRun("still going")
+    monkeypatch.setitem(cs._live_runs, "busy-agent", live)
+    assert (await client.get("/history/busy-agent")).json()["running"] == "still going"
+    live.finish()
+    assert (await client.get("/history/busy-agent")).json()["running"] is None
+
+
 # ── /tree ─────────────────────────────────────────────────────────────────────
 
 @pytest.mark.api
@@ -138,15 +147,13 @@ async def test_files_root(client):
     assert "files" in data
 
 
-# ── /repo ─────────────────────────────────────────────────────────────────────
+# ── /repos/unshipped ──────────────────────────────────────────────────────────
 
 @pytest.mark.api
-async def test_repo_keys(client):
-    response = await client.get("/repo")
+async def test_unshipped_keys(client):
+    response = await client.get("/repos/unshipped")
     assert response.status_code == 200
-    data = response.json()
-    for key in ("status", "diff", "modified_files", "diff_file_count"):
-        assert key in data
+    assert set(response.json()) == {"repos", "dirty_repos", "files", "commits"}
 
 
 # ── /file ─────────────────────────────────────────────────────────────────────
