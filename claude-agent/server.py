@@ -19,7 +19,6 @@ from pydantic import BaseModel, Field
 
 import analytics
 import claude_session as cs
-import jobs
 import persona_routes
 import rate_limit as rl
 import repos
@@ -486,11 +485,6 @@ async def reset_memory(request: ResetMemoryRequest):
         raise HTTPException(status_code=400, detail="agent_id cannot be empty")
     cs.reset_session(agent_id)
     return {"agent_id": agent_id, "status": "reset"}
-
-
-@app.get("/jobs/asx-vol", dependencies=_PROTECTED)
-async def get_asx_vol_status():
-    return await asyncio.to_thread(jobs.asx_vol_status)
 
 
 @app.get("/repos/unshipped", dependencies=_PROTECTED)
