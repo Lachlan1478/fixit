@@ -1,10 +1,91 @@
 """What under the workspace is not yet on a remote: uncommitted files, unpushed commits, stashes. Read-only."""
 import asyncio
+import glob
+import json
 import os
+import re
 import subprocess
+import threading
+import time
+from datetime import datetime
 
 TIMEOUT = 5
 MAX_COMMITS = 20
+PROJECTS = os.path.expanduser("~/.claude/projects")
+SESSION_DAYS = 30
+_EDIT_TOOLS = ("Edit", "Write", "MultiEdit", "NotebookEdit")
+_WRITES = re.compile(r">|sed -i|\btee\b|\bmv\b|\bcp\b|write_text|open\(")
+_PATHS = re.compile(r"[\w@.+-]+(?:/[\w@.+-]+)+")
+_cache, _lock = {}, threading.Lock()
+
+
+def _read_session(path):
+    """(title, {path: last touched}) for one Claude transcript; shell commands count only when they look like writes."""
+    title, touched = None, {}
+    with open(path, errors="replace") as fh:
+        for line in fh:
+            if '"tool_use"' not in line and '"ai-title"' not in line:
+                continue
+            try:
+                rec = json.loads(line)
+            except ValueError:
+                continue
+            if rec.get("type") == "ai-title":
+                title = rec.get("aiTitle") or title
+                continue
+            content = (rec.get("message") or {}).get("content")
+            when = datetime.fromisoformat(rec["timestamp"].replace("Z", "+00:00")).timestamp() if rec.get("timestamp") else 0
+            for block in content if isinstance(content, list) else []:
+                if not isinstance(block, dict) or block.get("type") != "tool_use":
+                    continue
+                args = block.get("input") or {}
+                if block.get("name") in _EDIT_TOOLS:
+                    paths = [args.get("file_path") or args.get("notebook_path") or ""]
+                elif block.get("name") == "Bash" and _WRITES.search(args.get("command") or ""):
+                    paths = [re.sub(r"^(?:\.{1,2}/)+", "", m) for m in _PATHS.findall(args["command"])]
+                else:
+                    continue
+                for key in (p.lstrip("/") for p in paths if p):
+                    touched[key] = max(touched.get(key, 0), when)
+    return title, touched
+
+
+def _owners():
+    """Path -> (time, session id, title) of the latest recent Claude session that edited it; transcripts are re-read only when they change."""
+    cutoff, owners = time.time() - SESSION_DAYS * 86400, {}
+    with _lock:
+        live = {}
+        for path in glob.glob(f"{PROJECTS}/*/*.jsonl"):
+            try:
+                st = os.stat(path)
+                if st.st_mtime < cutoff:
+                    continue
+                sig = (st.st_mtime, st.st_size)
+                live[path] = _cache[path] if path in _cache and _cache[path][0] == sig else (sig, *_read_session(path))
+            except OSError:
+                continue
+        _cache.clear()
+        _cache.update(live)
+    for path, (_, title, touched) in live.items():
+        for key, when in touched.items():
+            if title and when > owners.get(key, (0,))[0]:
+                owners[key] = (when, os.path.basename(path)[:-6], title)
+    return owners
+
+
+def _tag(path, files, owners):
+    """Set file["task"] to a session id and return {id: {title, ts}}; a shell command names a path in full or relative to a folder above it."""
+    tasks = {}
+    for f in files:
+        parts = os.path.join(path, f["path"]).strip("/").split("/")
+        hits = [owners[k] for k in ("/".join(parts[i:]) for i in range(len(parts) - 1)) if k in owners]
+        if not hits:
+            f["task"] = None
+            continue
+        when, sid, title = max(hits)
+        f["task"] = sid
+        tasks[sid] = {"title": title, "ts": max(when, tasks.get(sid, {}).get("ts", 0))}
+    return tasks
 
 
 def _git(path, *args):
@@ -79,7 +160,7 @@ def _branches(path):
     return out
 
 
-def repo_status(path):
+def repo_status(path, owners=None):
     name = os.path.basename(path)
     try:
         current = _git(path, "branch", "--show-current").strip() or None
@@ -88,15 +169,17 @@ def repo_status(path):
         stashes = len(_git(path, "stash", "list").splitlines())
     except (subprocess.SubprocessError, OSError, ValueError) as exc:
         return {"name": name, "path": path, "error": str(exc)[:300]}
+    tasks = _tag(path, files, owners or {})
     unpushed = sum(b["ahead"] for b in branches)
     times = [c["ts"] for b in branches for c in b["commits"]] + [f["mtime"] for f in files if f["mtime"]]
-    return {"name": name, "path": path, "branch": current, "files": files, "branches": branches, "stashes": stashes,
+    return {"name": name, "path": path, "branch": current, "files": files, "tasks": tasks, "branches": branches, "stashes": stashes,
             "unpushed": unpushed, "oldest": min(times) if times else None,
             "clean": not files and not unpushed and not stashes}
 
 
 async def unshipped(root):
-    repos = await asyncio.gather(*(asyncio.to_thread(repo_status, p) for p in find_repos(root)))
+    owners = await asyncio.to_thread(_owners)
+    repos = await asyncio.gather(*(asyncio.to_thread(repo_status, p, owners) for p in find_repos(root)))
     repos = sorted(repos, key=lambda r: (r.get("clean", False), r.get("oldest") or float("inf")))
     dirty = [r for r in repos if not r.get("clean", False)]
     return {"repos": repos, "dirty_repos": len(dirty),

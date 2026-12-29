@@ -1,3 +1,4 @@
+import json
 import subprocess
 
 import pytest
@@ -16,7 +17,7 @@ def commit(path, name, text="x"):
 
 
 @pytest.fixture
-def ws(tmp_path):
+def ws(tmp_path, monkeypatch):
     """clean (pushed), dirty (edited, staged, untracked), ahead (2 unpushed), local (a branch with no upstream)."""
     remote = tmp_path / "remote.git"
     git(tmp_path, "init", "-q", "--bare", "-b", "main", str(remote))
@@ -38,7 +39,17 @@ def ws(tmp_path):
     git(root / "local", "checkout", "-qb", "feature")
     commit(root / "local", "f.txt")
     (root / "not-a-repo").mkdir()
+    monkeypatch.setattr(repos, "PROJECTS", str(tmp_path / "claude"))
     return root
+
+
+def transcript(tmp_path, sid, title, *tools):
+    d = tmp_path / "claude" / "proj"
+    d.mkdir(parents=True, exist_ok=True)
+    rows = [{"type": "ai-title", "aiTitle": title}]
+    for i, (name, args) in enumerate(tools):
+        rows.append({"timestamp": f"2026-12-29T0{i}:00:00Z", "message": {"content": [{"type": "tool_use", "name": name, "input": args}]}})
+    (d / f"{sid}.jsonl").write_text("\n".join(json.dumps(r) for r in rows))
 
 
 async def test_buckets(ws):
@@ -66,3 +77,12 @@ async def test_broken_repo_reports_error(ws):
     (ws / "broken" / ".git").write_text("gitdir: /nowhere")
     broken = [r for r in (await repos.unshipped(str(ws)))["repos"] if r["name"] == "broken"][0]
     assert broken["error"]
+
+
+async def test_files_grouped_by_session_that_edited_them(ws, tmp_path):
+    transcript(tmp_path, "aaaa1111-x", "Fix the dirty thing", ("Edit", {"file_path": str(ws / "dirty" / "a.txt")}))
+    transcript(tmp_path, "bbbb2222-x", "Other task", ("Bash", {"command": "echo hi > code/dirty/new.txt"}), ("Bash", {"command": "cat code/dirty/staged.txt"}))
+    dirty = [r for r in (await repos.unshipped(str(ws)))["repos"] if r["name"] == "dirty"][0]
+    task = {f["path"]: f["task"] for f in dirty["files"]}
+    assert task == {"a.txt": "aaaa1111-x", "new.txt": "bbbb2222-x", "staged.txt": None}
+    assert dirty["tasks"]["aaaa1111-x"]["title"] == "Fix the dirty thing"
