@@ -41,7 +41,7 @@ class Shell:
                 os.execve(shell, [shell, "-l"], {"LANG": "en_US.UTF-8", **os.environ, "TERM": "xterm-256color"})
             finally:
                 os._exit(1)
-        self.resize(cols, rows)
+        self._winsize(cols, rows)
         os.set_blocking(self.fd, False)
         threading.Thread(target=os.waitpid, args=(self.pid, 0), daemon=True).start()
         self._loop = asyncio.get_running_loop()
@@ -92,9 +92,18 @@ class Shell:
             except OSError:
                 return
 
-    def resize(self, cols: int, rows: int) -> None:
+    async def resize(self, cols: int, rows: int) -> None:
+        """Set the window size; the current size again makes the app repaint, which a client replaying the scrollback needs."""
+        if (cols, rows) == self.size:
+            # A full-screen app repaints only on a size change, and only if it reads the interim size before the final one.
+            self._winsize(cols, rows - 1)
+            await asyncio.sleep(0.2)
+        self._winsize(cols, rows)
+
+    def _winsize(self, cols: int, rows: int) -> None:
         if not self.exited:
             fcntl.ioctl(self.fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
+            self.size = (cols, rows)
 
 
 def get(shell_id: str) -> Shell | None:

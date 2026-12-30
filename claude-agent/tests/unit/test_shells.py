@@ -35,9 +35,20 @@ async def test_runs_commands_in_its_folder(tmp_path):
 @pytest.mark.unit
 async def test_resize_reaches_the_terminal(tmp_path):
     shell = shells.open("a", str(tmp_path), 80, 24)
-    shell.resize(100, 30)
+    await shell.resize(100, 30)
     await shell.write(b"stty size\n")
     await until(shell, lambda d: b"30 100" in d)
+
+
+@pytest.mark.unit
+async def test_resizing_to_the_same_size_still_signals_the_app(tmp_path):
+    shell = shells.open("a", str(tmp_path), 80, 24)
+    await shell.write(b"trap 'echo winch-$((1+1))' WINCH; echo ready-$((2+2)); while :; do sleep 0.05; done\n")
+    await until(shell, lambda d: b"ready-4" in d)
+    await shell.resize(80, 24)
+    await until(shell, lambda d: b"winch-2" in d)
+    await shell.write(b"\x03stty size\n")
+    await until(shell, lambda d: b"24 80" in d)
 
 
 @pytest.mark.unit
