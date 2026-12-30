@@ -72,7 +72,8 @@ _last_limits: dict | None = None
 class LiveRun:
     """Events of an agent's current (or most recent) run, so a client can re-attach mid-stream."""
 
-    def __init__(self) -> None:
+    def __init__(self, prompt: str = "") -> None:
+        self.prompt = prompt
         self.events: list[dict] = []
         self.done = False
         self.finished_at: float | None = None
@@ -406,6 +407,8 @@ def _reconstruct_conversations() -> list[dict]:
                         "last_ts": ts,
                         "cwd": cwd,
                         "turns": [],
+                        "sids": set(),
+                        "last_run": {},
                     }
                     threads.append(thread)
                 thread["turns"].append({"role": "user", "content": prompt, "ts": ts})
@@ -414,6 +417,8 @@ def _reconstruct_conversations() -> list[dict]:
                 if sid:
                     thread["session_id"] = sid
                     thread["cwd"] = cwd
+                    thread["sids"].add(sid)
+                    thread["last_run"][agent_id] = ts or ""
                     by_sid[sid] = thread
                 thread["agent_id"] = agent_id
                 thread["last_ts"] = ts
@@ -450,6 +455,7 @@ def open_conversation(agent_id: str, session_id: str) -> list[dict] | None:
             _agent_sessions[agent_id] = session_id
             _agent_session_cwd[agent_id] = t["cwd"]
             _conversation_history[agent_id] = list(t["turns"])
+            _save_bindings()
             logger.info("Opened past chat | agent=%s session=%s turns=%d",
                         agent_id, session_id, len(t["turns"]))
             return t["turns"]
@@ -467,28 +473,113 @@ def open_local_session(agent_id: str, session_id: str, cwd: str) -> list[dict] |
     _agent_sessions[agent_id] = session_id
     _agent_session_cwd[agent_id] = os.path.abspath(cwd)
     _conversation_history[agent_id] = list(turns)
+    _save_bindings()
     logger.info("Opened local Claude Code session | agent=%s session=%s cwd=%s turns=%d",
                 agent_id, session_id, cwd, len(turns))
     return turns
 
 
+def recover_cut_off_runs() -> int:
+    """Write a sessions.jsonl row, rebuilt from events.jsonl, for every requested run that has none."""
+    done = set()
+    try:
+        with open(os.path.join(LOGS_DIR, "sessions.jsonl"), encoding="utf-8") as fh:
+            for line in fh:
+                try:
+                    e = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                done.add((e.get("agent_id"), e.get("ts")))
+    except OSError:
+        pass
+    runs: list[dict] = []
+    current: dict[str, dict] = {}
+    try:
+        with open(os.path.join(LOGS_DIR, "events.jsonl"), encoding="utf-8") as fh:
+            for line in fh:
+                try:
+                    e = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                kind, agent_id = e.get("event"), e.get("agent_id")
+                if kind == "task_requested":
+                    current[agent_id] = {"req": e, "sid": e.get("resume"), "texts": [], "tools": []}
+                    runs.append(current[agent_id])
+                elif (run := current.get(agent_id)) is None:
+                    continue
+                elif kind == "system_init" and e.get("session_id"):
+                    run["sid"] = e["session_id"]
+                elif kind == "text_block":
+                    run["texts"].append(e.get("text") or "")
+                elif kind == "tool_call":
+                    run["tools"].append({k: e.get(k) for k in ("name", "summary", "input")})
+    except OSError:
+        return 0
+    missing = [r for r in runs if (r["req"]["agent_id"], r["req"]["ts"]) not in done]
+    for r in missing:
+        req, text = r["req"], "\n\n".join(r["texts"])
+        _write_jsonl("sessions.jsonl", {
+            "ts": req["ts"], "agent_id": req["agent_id"], "session_id": r["sid"],
+            "is_resume": bool(req.get("resume")), "resumed_from": req.get("resume"),
+            "cwd": req.get("cwd"), "model": req.get("model"), "mode": req.get("mode"),
+            "source": req.get("source"), "prompt": req.get("prompt") or "",
+            "prompt_len": len(req.get("prompt") or ""), "assistant_text": text,
+            "result": text, "result_len": len(text),
+            "error": "Run cut off before it finished (agent server stopped); recovered from events.jsonl",
+            "tool_call_count": len(r["tools"]), "tools_used": [t["name"] for t in r["tools"]],
+            "tool_calls": r["tools"], "exit_code": None, "interrupted": True, "recovered": True,
+        })
+    if missing:
+        logger.warning("Recovered %d cut-off run(s) into sessions.jsonl", len(missing))
+    return len(missing)
+
+
+def _bindings_path() -> str:
+    return os.path.join(LOGS_DIR, "agent_sessions.json")
+
+
+def _save_bindings() -> None:
+    """Persist which session each agent is on; sessions.jsonl cannot say once two agents share a session."""
+    bound = {a: {"session_id": sid, "cwd": _agent_session_cwd.get(a)} for a, sid in _agent_sessions.items()}
+    try:
+        _ensure_logs_dir()
+        with open(_bindings_path() + ".tmp", "w", encoding="utf-8") as fh:
+            json.dump(bound, fh)
+        os.replace(_bindings_path() + ".tmp", _bindings_path())
+    except OSError as e:
+        logger.error("Failed to save agent sessions: %s", e)
+
+
 def hydrate_state() -> None:
-    """On startup, restore each agent's most recent chat (session_id + turns) so
-    conversations survive a server restart."""
-    latest: dict[str, dict] = {}
-    for t in _reconstruct_conversations():
-        if not t["session_id"]:
-            continue
-        prev = latest.get(t["agent_id"])
-        if prev is None or (t["last_ts"] or "") >= (prev["last_ts"] or ""):
-            latest[t["agent_id"]] = t
-    for agent_id, t in latest.items():
-        _agent_sessions[agent_id] = t["session_id"]
-        _agent_session_cwd[agent_id] = t["cwd"]
-        _conversation_history[agent_id] = list(t["turns"])
-    if latest:
+    """On startup, put each agent back on the session it was on, with that session's turns."""
+    import local_sessions
+
+    recover_cut_off_runs()
+    threads = _reconstruct_conversations()
+    try:
+        with open(_bindings_path(), encoding="utf-8") as fh:
+            bound = json.load(fh)
+    except (OSError, ValueError):
+        # No file yet: each agent was last on the session of its own latest run.
+        latest: dict[str, tuple[str, dict]] = {}
+        for t in threads:
+            for agent_id, ts in t["last_run"].items():
+                if agent_id not in latest or ts >= latest[agent_id][0]:
+                    latest[agent_id] = (ts, t)
+        bound = {a: {"session_id": t["session_id"], "cwd": t["cwd"]} for a, (_, t) in latest.items()}
+    by_sid = {sid: t for t in threads for sid in t["sids"]}
+    for agent_id, b in bound.items():
+        sid, cwd = b["session_id"], b.get("cwd") or SESSION_CWD
+        _agent_sessions[agent_id] = sid
+        _agent_session_cwd[agent_id] = cwd
+        thread = by_sid.get(sid)
+        turns = thread["turns"] if thread else local_sessions.load_local_turns(
+            os.path.join(local_sessions.project_dir(cwd), f"{sid}.jsonl"))
+        _conversation_history[agent_id] = list(turns)
+    _save_bindings()
+    if bound:
         logger.info("Hydrated %d agent conversation(s) from disk: %s",
-                    len(latest), ", ".join(sorted(latest)))
+                    len(bound), ", ".join(sorted(bound)))
 
 
 def is_busy(agent_id: str) -> bool:
@@ -641,7 +732,7 @@ async def stream_task(prompt: str, agent_id: str = "default", model: str = "sonn
         mode = _DEFAULT_MODE
     queue: asyncio.Queue = asyncio.Queue()
     lock = _get_agent_lock(agent_id)
-    live = LiveRun()
+    live = LiveRun(prompt)
     _live_runs[agent_id] = live
     if lock.locked():
         # A previous run in this terminal is still finishing; say so instead of going quiet.
@@ -868,6 +959,7 @@ async def _stream_task_impl(prompt: str, agent_id: str, model: str, mode: str, c
                   if new_sid != session_id:
                       _agent_sessions[agent_id] = new_sid
                       _agent_session_cwd[agent_id] = cwd
+                      _save_bindings()
                       session_id = new_sid
 
               # ── system init ──────────────────────────────────────────────
@@ -878,7 +970,7 @@ async def _stream_task_impl(prompt: str, agent_id: str, model: str, mode: str, c
                   logger.info("Claude init | model=%s tools=%d", model, tools_available)
                   await _write_jsonl_async("events.jsonl", {
                       "ts": _now_iso(), "agent_id": agent_id,
-                      "event": "system_init", "model": model,
+                      "event": "system_init", "model": model, "session_id": session_id,
                       "tools_available": tools_available,
                       "elapsed_ms": elapsed_ms,
                   })
@@ -1140,6 +1232,7 @@ async def _stream_task_impl(prompt: str, agent_id: str, model: str, mode: str, c
                 if "No conversation found" in stderr_text:
                     _agent_sessions.pop(agent_id, None)
                     _agent_session_cwd.pop(agent_id, None)
+                    _save_bindings()
                     stderr_text += " — the saved session is gone; the next prompt starts a fresh one"
                 err_msg = f"Claude exited with code {exit_code}: {stderr_text[:260]}"
                 logger.error(err_msg)
@@ -1229,6 +1322,7 @@ def reset_session(agent_id: str) -> None:
     _agent_sessions.pop(agent_id, None)
     _agent_session_cwd.pop(agent_id, None)
     _conversation_history.pop(agent_id, None)
+    _save_bindings()
     logger.info("Session reset for agent_id=%r", agent_id)
     _write_jsonl("events.jsonl", {
         "ts": _now_iso(), "agent_id": agent_id, "event": "session_reset",

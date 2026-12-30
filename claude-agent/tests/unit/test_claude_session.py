@@ -367,3 +367,37 @@ def test_early_result_before_more_output_is_not_final(monkeypatch):
     assert done == [{"type": "done", "result": "real answer"}]
     assert events.index(done[0]) > max(i for i, e in enumerate(events) if e["type"] == "meta")
     assert [e["num_turns"] for e in events if e["type"] == "usage"] == [3]
+
+
+def _forget_agents(monkeypatch):
+    for name in ("_agent_sessions", "_agent_session_cwd", "_conversation_history"):
+        monkeypatch.setattr(cs, name, {})
+
+
+def test_restart_gives_each_agent_the_session_of_its_own_last_run(monkeypatch):
+    _write_sessions([
+        {"ts": "1", "agent_id": "a", "session_id": "s0", "prompt": "a's older chat", "result": "r"},
+        {"ts": "2", "agent_id": "a", "session_id": "s1", "prompt": "a's chat", "result": "r"},
+        {"ts": "3", "agent_id": "b", "session_id": "s1", "is_resume": True, "resumed_from": "s1", "prompt": "b joins", "result": "r"},
+    ])
+    _forget_agents(monkeypatch)
+    cs.hydrate_state()
+    assert cs._agent_sessions == {"a": "s1", "b": "s1"}
+    assert [t["content"] for t in cs.get_history("a") if t["role"] == "user"] == ["a's chat", "b joins"]
+
+
+def test_opened_and_reset_chats_survive_a_restart(monkeypatch):
+    _write_sessions([
+        {"ts": "1", "agent_id": "a", "session_id": "s1", "prompt": "a's chat", "result": "r"},
+        {"ts": "2", "agent_id": "c", "session_id": "s2", "prompt": "c's chat", "result": "r"},
+    ])
+    _forget_agents(monkeypatch)
+    cs.hydrate_state()
+    cs.open_conversation("b", "s1")
+    cs.reset_session("c")
+    _forget_agents(monkeypatch)
+    cs.hydrate_state()
+    assert cs._agent_sessions == {"a": "s1", "b": "s1"}
+    assert cs._agent_session_cwd["b"] == "/w"
+    assert [t["content"] for t in cs.get_history("b")] == ["a's chat", "r"]
+    assert cs.get_history("c") == []

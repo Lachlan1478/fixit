@@ -124,3 +124,24 @@ def test_events_log_rotates_past_size_cap(monkeypatch, tmp_path):
     assert len([n for n in names if n.startswith("events.")]) == 2
     assert names.count("sessions.jsonl") == 1 and len([n for n in names if n.startswith("sessions.")]) == 1
     assert json.loads((tmp_path / "events.jsonl").read_text())["event"] == "b"
+
+
+def test_startup_recovers_runs_killed_before_their_session_row(monkeypatch, tmp_path):
+    monkeypatch.setattr(cs, "LOGS_DIR", str(tmp_path))
+    for e in [
+        {"ts": "t1", "agent_id": "a", "event": "task_requested", "prompt": "finished", "resume": None},
+        {"ts": "t2", "agent_id": "a", "event": "task_requested", "prompt": "killed", "resume": "s-0", "cwd": "/tmp"},
+        {"ts": "t3", "agent_id": "b", "event": "text_block", "text": "other agent"},
+        {"ts": "t4", "agent_id": "a", "event": "system_init", "session_id": "s-1"},
+        {"ts": "t5", "agent_id": "a", "event": "tool_call", "name": "Bash", "summary": "Running: ls", "input": {}},
+        {"ts": "t6", "agent_id": "a", "event": "text_block", "text": "half done"},
+    ]:
+        cs._write_jsonl("events.jsonl", e)
+    cs._write_jsonl("sessions.jsonl", {"ts": "t1", "agent_id": "a", "prompt": "finished"})
+
+    assert cs.recover_cut_off_runs() == 1
+    assert cs.recover_cut_off_runs() == 0
+    row = _read("sessions.jsonl")[-1]
+    assert row["prompt"] == "killed" and row["result"] == "half done" and row["interrupted"] is True
+    assert row["session_id"] == "s-1" and row["resumed_from"] == "s-0" and row["tools_used"] == ["Bash"]
+    assert cs._reconstruct_conversations()[-1]["turns"][-1]["content"] == "half done"
