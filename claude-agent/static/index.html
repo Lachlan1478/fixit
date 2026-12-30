@@ -136,6 +136,9 @@
     .feed-summary { display: inline; font-family: var(--mono); font-size: 12.5px; color: #cfcfcf; white-space: pre-wrap; word-break: break-word; }
     .feed-item.tool .feed-summary { color: var(--t-cyan); }
     .feed-item.text .feed-summary { color: #b7b7b7; }
+    .feed-item.recap { margin-top: 10px; cursor: pointer; }
+    .feed-item.recap .feed-label { color: var(--t-blue); }
+    .feed-item.recap .feed-summary { display: block; margin-left: 6px; }
     .feed-item.thinking .feed-summary { color: var(--muted); font-style: italic; margin-left: 6px; }
     .feed-item .feed-summary.md { display: block; white-space: normal; margin-left: 0; color: #d4d4d4; }
     .md code { background: #2a2a2a; border-radius: 3px; padding: 0 4px; }
@@ -1088,6 +1091,7 @@ function sendPrompt(mode = _mode) {
   const prompt = textarea.value.trim();
   if (!prompt) return;
   textarea.value = '';
+  if (_recap && _recap.agentId === _agentId) recapOutcome(prompt);
   if (_running.has(_agentId)) {
     _localQueue.push({ agentId: _agentId, prompt, mode });
     renderLocalQueue();
@@ -1782,6 +1786,38 @@ async function openPastChat(s, local) {
 document.getElementById('prompt').addEventListener('keydown', e => {
   if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendPrompt(); }
 });
+
+// Time with the page hidden (phone locked, tab in background) counts as away.
+const AFK_MS = 20 * 60e3;
+let _lastActive = Date.now();
+function noteActivity() {
+  if (document.hidden) return;
+  const away = Date.now() - _lastActive > AFK_MS;
+  _lastActive = Date.now();
+  if (away) showRecap(_agentId);
+}
+['pointerdown', 'keydown', 'visibilitychange'].forEach(t => document.addEventListener(t, noteActivity, true));
+
+// Tapping the recap puts its suggested next step in the prompt box, unsent.
+let _recap = null;
+async function showRecap(agentId) {
+  const resp = await apiFetch(`/recap/${encodeURIComponent(agentId)}`).catch(() => null);
+  if (!resp || !resp.ok || agentId !== _agentId) return;
+  const r = await resp.json();
+  if (_recap) recapOutcome(null);
+  _recap = { agentId, suggested: r.next, tapped: false, shownAt: Date.now() };
+  telemetry('recap_shown', r);
+  const el = addFeedItem('recap', 'While you were away', `Task: ${r.task}\nStatus: ${r.status}\nNext: ${r.next}`);
+  el.onclick = () => { const t = document.getElementById('prompt'); t.value = r.next; t.focus(); _recap && (_recap.tapped = true); };
+}
+
+// The first prompt after a recap: did the user send the suggestion, edit it, or write their own?
+function recapOutcome(sent) {
+  const { agentId, suggested, tapped, shownAt } = _recap;
+  const outcome = sent === null ? 'no_prompt' : sent === suggested ? 'accepted' : tapped ? 'edited' : 'own';
+  telemetry('recap_outcome', { agent_id: agentId, suggested, sent, tapped, outcome, secs: Math.round((Date.now() - shownAt) / 1000) });
+  _recap = null;
+}
 
 // Close file overlay on background click
 document.getElementById('file-overlay').addEventListener('click', e => {

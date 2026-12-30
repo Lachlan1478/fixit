@@ -16,6 +16,7 @@ import json
 import logging
 import os
 import sqlite3
+from collections import Counter
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 
@@ -422,3 +423,73 @@ def query_rate_limit_events(limit: int = 20) -> list[dict]:
     except Exception as exc:
         logger.error("analytics.query_rate_limit_events failed: %s", exc)
         return []
+
+
+SHADOW_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "persona", "data", "shadow.jsonl")
+STALL_INTENTS = {"continue", "status", "chitchat"}
+
+
+def _jsonl(path: str) -> list[dict]:
+    try:
+        with open(path, encoding="utf-8") as fh:
+            return [json.loads(line) for line in fh if line.strip()]
+    except OSError:
+        return []
+
+
+def _spread(secs: list[float]) -> dict:
+    s = sorted(secs)
+    at = lambda q: round(s[min(len(s) - 1, int(q * len(s)))] / 60, 1)
+    return {"n": len(s), "median_min": at(0.5), "p75_min": at(0.75), "p90_min": at(0.9)} if s else {"n": 0}
+
+
+def query_habits(days: int = 14) -> dict:
+    """The user's five experience signals over the last N days: recap use, stall moves, gaps after runs, corrections and stops, device."""
+    if not _DB_PATH:
+        return {}
+    since = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+    with _conn() as conn:
+        tel = [(r["event_type"], json.loads(r["payload"] or "{}")) for r in conn.execute(
+            "SELECT event_type, payload FROM telemetry WHERE server_ts >= ? AND event_type IN ('recap_shown', 'recap_outcome', 'away_return', 'prompt_sent')",
+            (since,),
+        )]
+    # The shadow labels every typed prompt, from any client, with its intent.
+    labelled = [r for r in _jsonl(SHADOW_FILE) if (r.get("ts") or "") >= since]
+    runs = sorted((r for r in _jsonl(os.path.join(os.path.dirname(_DB_PATH), "sessions.jsonl"))
+                   if r.get("ts", "") >= since and r.get("source") != "queue"), key=lambda r: r["ts"])
+
+    outcomes = Counter(p.get("outcome") for e, p in tel if e == "recap_outcome")
+    answered = sum(outcomes.values()) - outcomes["no_prompt"]
+
+    gaps, last = [], {}
+    for r in runs:
+        prev = last.get(r["agent_id"])
+        if prev and prev.get("total_ms") is not None:
+            ended = datetime.fromisoformat(prev["ts"]) + timedelta(milliseconds=prev["total_ms"])
+            gaps.append(max(0.0, (datetime.fromisoformat(r["ts"]) - ended).total_seconds()))
+        last[r["agent_id"]] = r
+
+    project = lambda r: os.path.basename((r.get("cwd") or "").rstrip("/")) or "?"
+    by_project: dict[str, dict] = {}
+    for r in labelled:
+        p = by_project.setdefault(r.get("project") or "?", {"prompts": 0, "problems": 0, "runs": 0, "stopped": 0})
+        p["prompts"] += 1
+        p["problems"] += r.get("real_intent") == "report_problem"
+    for r in runs:
+        p = by_project.setdefault(project(r), {"prompts": 0, "problems": 0, "runs": 0, "stopped": 0})
+        p["runs"] += 1
+        p["stopped"] += bool(r.get("interrupted"))
+
+    return {
+        "days": days,
+        "recap": {"shown": sum(e == "recap_shown" for e, _ in tel), "outcomes": dict(outcomes),
+                  "used_rate": round((outcomes["accepted"] + outcomes["edited"]) / answered, 3) if answered else None},
+        "stall": {"prompts": len(labelled),
+                  "share": round(sum(r.get("real_intent") in STALL_INTENTS for r in labelled) / len(labelled), 3) if labelled else None,
+                  "by_intent": dict(Counter(r.get("real_intent") for r in labelled if r.get("real_intent") in STALL_INTENTS))},
+        "gap_after_run": _spread(gaps),
+        "away": _spread([p["away_s"] for e, p in tel if e == "away_return" and p.get("away_s") is not None]),
+        "by_project": dict(sorted(by_project.items(), key=lambda kv: -(kv[1]["prompts"] + kv[1]["runs"]))),
+        "device": dict(Counter(p.get("device") for e, p in tel if e == "prompt_sent")),
+        "source": dict(Counter(r.get("source") for r in runs)),
+    }
