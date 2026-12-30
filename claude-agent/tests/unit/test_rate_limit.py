@@ -367,7 +367,7 @@ async def test_handle_limit_hit_queues_front_and_notifies(monkeypatch):
     entry = await rl.handle_limit_hit(reset, "broken off", "desk", "opus", "/w/lifetracker", "dashboard", "plan")
 
     assert state.is_limited and state.reset_at == reset
-    assert [e["prompt"] for e in state.queue] == ["broken off", "already waiting"]
+    assert [e["prompt"] for e in state.queue] == ["continue", "already waiting"]
     assert entry["id"] == state.queue[0]["id"] and entry["source"] == "dashboard" and entry["mode"] == "plan"
     assert mails[0][0] == "Claude limit hit · lifetracker" and "2 prompt(s) queued" in mails[0][1]
     assert state._watch_task is not None and not state._watch_task.done()

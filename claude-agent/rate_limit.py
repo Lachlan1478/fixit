@@ -278,7 +278,7 @@ async def handle_limit_hit(reset_at: datetime, prompt: str, agent_id: str, model
     from notifications import send_notification
 
     _state.set_limited(reset_at)
-    entry = _state.enqueue(prompt, agent_id, model, cwd, front=True, source=source, mode=mode)
+    entry = _state.enqueue("continue", agent_id, model, cwd, front=True, source=source, mode=mode)
     arm_watcher()
     await send_notification(
         f"Claude usage limit hit while working on {_project(entry)}.\n"

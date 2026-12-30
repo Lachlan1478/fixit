@@ -180,7 +180,7 @@ def test_limit_hit_is_queued_even_after_the_client_left(monkeypatch):
         return state.is_limited, queued, live_last
 
     limited, queued, last = asyncio.run(run())
-    assert limited and queued == [("keep me", "rl-gone", "opus", "/tmp")]
+    assert limited and queued == [("continue", "rl-gone", "opus", "/tmp")]
     assert last["queued"] == 1 and last["queued_id"]
 
 
