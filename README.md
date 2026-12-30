@@ -96,6 +96,18 @@ private network that links your phone and PC directly.
 
 ---
 
+## Usage limits
+
+When Claude's plan limit is hit, the server queues the interrupted prompt and
+anything you send afterwards (the button reads **Queue**), then runs the queue
+itself as soon as the limit resets — even with the phone asleep. You get an
+email when the limit is hit, when each queued prompt starts (with the prompt
+and project), and when it finishes. Emails go through lifetracker's connected
+Gmail account by default; see `.env.example` for other channels. Remove a
+queued prompt with its ✕ in the banner.
+
+---
+
 ## For developers
 
 The server, API, and architecture are documented in
