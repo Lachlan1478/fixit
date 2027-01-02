@@ -5,6 +5,7 @@ import logging
 import os
 import re
 import secrets
+import subprocess
 import time
 from contextlib import asynccontextmanager
 from typing import Annotated
@@ -490,6 +491,14 @@ async def reset_memory(request: ResetMemoryRequest):
 @app.get("/repos/unshipped", dependencies=_PROTECTED)
 async def get_unshipped():
     return await repos.unshipped(WORKSPACE_ROOT)
+
+
+@app.get("/repos/diffstat", dependencies=_PROTECTED)
+async def get_diffstat(repo: str, head: str, base: str | None = None):
+    try:
+        return await asyncio.to_thread(repos.diffstat, WORKSPACE_ROOT, repo, head, base)
+    except (ValueError, subprocess.CalledProcessError, OSError):
+        raise HTTPException(status_code=404, detail="No such diff")
 
 
 # ── Workspace path resolution + sensitive-file blocklist ─────────────────────

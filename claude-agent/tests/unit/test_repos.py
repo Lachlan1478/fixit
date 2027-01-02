@@ -86,3 +86,17 @@ async def test_files_grouped_by_session_that_edited_them(ws, tmp_path):
     task = {f["path"]: f["task"] for f in dirty["files"]}
     assert task == {"a.txt": "aaaa1111-x", "new.txt": "bbbb2222-x", "staged.txt": None}
     assert dirty["tasks"]["aaaa1111-x"]["title"] == "Fix the dirty thing"
+
+
+def test_diffstat_counts_lines_from_the_merge_base_and_rejects_odd_refs(tmp_path):
+    repo = tmp_path / "r"
+    repo.mkdir()
+    git(repo, "init", "-q", "-b", "main")
+    commit(repo, "a.txt", "1\n2\n")
+    git(repo, "checkout", "-qb", "feature")
+    commit(repo, "b.txt", "1\n2\n3\n")
+    assert repos.diffstat(str(tmp_path), "r", "feature") == {
+        "files": [{"path": "b.txt", "added": 3, "removed": 0}], "added": 3, "removed": 0}
+    for bad in ("--output=x", "a..b"):
+        with pytest.raises(ValueError):
+            repos.diffstat(str(tmp_path), "r", bad)

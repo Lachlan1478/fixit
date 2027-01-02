@@ -184,3 +184,19 @@ async def unshipped(root):
     dirty = [r for r in repos if not r.get("clean", False)]
     return {"repos": repos, "dirty_repos": len(dirty),
             "files": sum(len(r.get("files", [])) for r in repos), "commits": sum(r.get("unpushed", 0) for r in repos)}
+
+
+_REF = re.compile(r"^[\w][\w./-]*$")
+
+
+def diffstat(root, repo, head, base=None):
+    """Files changed and lines added/removed from the merge base of `base` (default main) to `head`."""
+    base = base or "main"
+    if not all(_REF.match(x) for x in (repo, head, base)) or ".." in repo + head + base:
+        raise ValueError("bad ref")
+    out = _git(os.path.join(root, repo), "diff", "--numstat", f"{base}...{head}")
+    files = []
+    for line in out.splitlines():
+        a, r, path = line.split("\t", 2)
+        files.append({"path": path, "added": int(a) if a.isdigit() else 0, "removed": int(r) if r.isdigit() else 0})
+    return {"files": files, "added": sum(f["added"] for f in files), "removed": sum(f["removed"] for f in files)}
